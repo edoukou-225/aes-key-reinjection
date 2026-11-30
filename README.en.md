@@ -58,3 +58,7 @@ See [`SECURITY.md`](SECURITY.md). In short: artifacts = **Tier-0**, lab first, t
 ## License
 
 **MIT** © 2026 Ahsen Assika — see [`LICENSE`](LICENSE). Provided "as is", without warranty; use at your own risk.
+
+---
+
+*Transparency note: written with the help of an AI assistant (Claude). The lab work, tests and results are mine, and I reviewed and checked the content.*
