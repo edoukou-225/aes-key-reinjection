@@ -1,0 +1,62 @@
+<#
+=====================================================================
+ New-LabUsers.ps1  —  génère en masse des comptes de test dans un domaine.
+=====================================================================
+ But : peupler un domaine de labo pour éprouver la réinjection AES et la
+ réintroduction à l'échelle. Les comptes reçoivent un mot de passe => des
+ clés AES sont générées (DFL >= 2008), comme en vrai.
+
+ À lancer dans CHAQUE domaine du test (même préfixe + même nombre => mêmes
+ SamAccountName des deux côtés, donc appariés par l'injecteur).
+
+ Nettoyage : Remove-ADOrganizationalUnit "OU=<OUName>,<domaine>" -Recursive -Confirm:$false
+=====================================================================
+#>
+#Requires -Version 5.1
+
+function New-LabUsers {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [int] $Count,
+        [string] $Prefix   = 'u',
+        [string] $OUName   = 'LabUsers',
+        [string] $Password = 'LabP@ssw0rd!2026',
+        [string] $Server   = $env:USERDNSDOMAIN,
+        [int]    $StartAt  = 1          # pour répartir la création sur plusieurs consoles en parallèle
+    )
+    Import-Module ActiveDirectory -ErrorAction Stop
+
+    $dn  = (Get-ADDomain -Server $Server).DistinguishedName
+    $ou  = "OU=$OUName,$dn"
+    if (-not (Get-ADOrganizationalUnit -Filter "Name -eq '$OUName'" -Server $Server -ErrorAction SilentlyContinue)) {
+        New-ADOrganizationalUnit -Name $OUName -Path $dn -ProtectedFromAccidentalDeletion:$false -Server $Server
+        Write-Host "OU créée : $ou" -ForegroundColor DarkCyan
+    }
+
+    $sec = ConvertTo-SecureString $Password -AsPlainText -Force
+    $end = $StartAt + $Count - 1
+    $sw  = [System.Diagnostics.Stopwatch]::StartNew()
+    $done = 0; $err = 0
+
+    for ($i = $StartAt; $i -le $end; $i++) {
+        $sam = '{0}{1:D7}' -f $Prefix, $i
+        try {
+            New-ADUser -Name $sam -SamAccountName $sam -AccountPassword $sec -Enabled $true `
+                       -PasswordNeverExpires $true -Path $ou -Server $Server -ErrorAction Stop
+            $done++
+        } catch {
+            if ("$($_.Exception.Message)" -match 'already exists|existe déjà') { $done++ }
+            else { $err++; if ($err -le 5) { Write-Warning "$sam : $($_.Exception.Message)" } }
+        }
+        if ($i % 1000 -eq 0) {
+            $rate = $done / [math]::Max($sw.Elapsed.TotalSeconds,0.001)
+            Write-Host ("  {0,8} / {1} créés  (~{2:n0}/s)" -f $done, $Count, $rate) -ForegroundColor DarkGray
+        }
+    }
+    $sw.Stop()
+    $rate = $done / [math]::Max($sw.Elapsed.TotalSeconds,0.001)
+    Write-Host ("Terminé : {0} comptes, {1} erreurs, en {2} (~{3:n0}/s)." -f $done, $err, $sw.Elapsed, $rate) -ForegroundColor Green
+    Write-Host ("Débit observé => estimation pour 500 000 : ~{0:n1} h" -f (500000/$rate/3600)) -ForegroundColor Yellow
+}
+
+Write-Host "Fonction chargée : New-LabUsers -Count <n> [-Prefix u] [-OUName LabUsers] [-Server <domaine>]" -ForegroundColor Green

@@ -1,0 +1,37 @@
+# ============================================================
+#  SECRETS & ARTEFACTS AD — NE JAMAIS COMMITTER
+#  Une copie de ntds.dit / SYSTEM / IFM = TOUS les secrets du domaine.
+# ============================================================
+*.dit
+ntds.dit
+SYSTEM
+SECURITY
+SAM
+*IFM*/
+IFM*/
+registry/
+Active Directory/
+SystemState*/
+*.bkf
+*.vhd
+*.vhdx
+*.bak
+
+# Sorties des outils (peuvent contenir des listes de comptes)
+reinjection-*.csv
+*errors.txt
+*keystate*.csv
+bench*.csv
+src.csv
+*.log
+
+# PowerShell / divers
+*.ps1xml.bak
+*.tmp
+
+# OS / éditeurs
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
+*.swp
