@@ -58,3 +58,7 @@ Voir [`SECURITY.md`](SECURITY.md). En deux mots : artefacts = **Tier-0**, labo d
 ## Licence
 
 **MIT** © 2026 Ahsen Assika — voir [`LICENSE`](LICENSE). Fourni « en l'état », sans garantie ; usage à vos propres risques.
+
+---
+
+*Note de transparence : rédigé avec l'aide d'un assistant IA (Claude). Le travail de labo, les tests et la validation du code sont les miens, et j'ai relu et vérifié l'ensemble.*
