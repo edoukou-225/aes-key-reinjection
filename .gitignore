@@ -35,3 +35,7 @@ Thumbs.db
 .vscode/
 .idea/
 *.swp
+
+# Contexte local Claude Code (non publie)
+CLAUDE.md
+.claude/
