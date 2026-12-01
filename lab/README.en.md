@@ -20,7 +20,7 @@ Build two **isolated** forests with **different names** (cross-realm test) and r
 
 | # | Script | Where |
 |---|---|---|
-| 0 | `00-Create-HyperV-Lab.ps1 -ISO '<path>\WindowsServer.iso'` **or** `00-Create-VirtualBox-Lab.bat "<path>\WindowsServer.iso"` | Windows **host** (admin for Hyper-V) → creates the VMs. If it fails: [manual VM setup](TROUBLESHOOTING.en.md#manual-vm-setup) |
+| 0 | `00-Create-HyperV-Lab.ps1 -ISO '<path>\WindowsServer.iso'` **or** `00-Create-VirtualBox-Lab.bat "<path>\WindowsServer.iso"` | Windows **host** (admin for Hyper-V) → creates the VMs. For the 3rd VM (step 3), Hyper-V: add `-VMs OLDDC,NEWDC1,NEWDC2 -RAM 2048MB`. If it fails: [manual VM setup](TROUBLESHOOTING.en.md#manual-vm-setup) |
 | 1 | `01-New-SourceForest.ps1` | Source VM → forest `OLD.LOCAL` (reboot) |
 | 2 | `01-New-TargetForest.ps1` | Target VM → forest `NEW.LOCAL` (reboot) |
 | 3 | `02-Add-SecondTargetDC.ps1` *(optional)* | 3rd VM joined to `NEW.LOCAL` → `DC2` (reboot) |

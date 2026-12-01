@@ -10,10 +10,19 @@
 #>
 #Requires -RunAsAdministrator
 #Requires -Version 5.1
-# Usage :  .\00-Create-HyperV-Lab.ps1 -ISO 'D:\chemin\vers\WindowsServer2022.iso'
+# Usage :
+#   .\00-Create-HyperV-Lab.ps1 -ISO 'D:\chemin\vers\WindowsServer2022.iso'
+#   Cycle complet (3 VMs) :
+#   .\00-Create-HyperV-Lab.ps1 -ISO 'D:\chemin\vers\WindowsServer2022.iso' -VMs OLDDC,NEWDC1,NEWDC2 -RAM 2048MB
 param(
     # Chemin COMPLET du FICHIER .iso (pas du dossier qui le contient).
-    [string] $ISO = 'C:\ISO\WindowsServer2022_Eval.iso'
+    [string] $ISO = 'C:\ISO\WindowsServer2022_Eval.iso',
+    # Noms des VMs a creer. Ajoute NEWDC2 pour le cycle complet (2 DC cibles).
+    [ValidateNotNullOrEmpty()]
+    [string[]] $VMs = @('OLDDC','NEWDC1'),
+    # RAM de demarrage par VM. Avec 3 VMs, baisse a 2048MB si l'hote est juste en memoire.
+    [ValidateRange(1GB, 64GB)]
+    [long] $RAM = 2560MB
 )
 $ErrorActionPreference = 'Stop'
 
@@ -21,9 +30,7 @@ $ErrorActionPreference = 'Stop'
 $VMDir = 'C:\HyperV'
 $IntSw = 'adlab'                    # reseau INTERNE isole (AD / DNS / replication)
 $ExtSw = 'ext'                     # acces Internet (installer DSInternals, recuperer le depot)
-$RAM   = 2560MB
 $Disk  = 40GB
-$VMs   = 'OLDDC','NEWDC1'           # ajoute ,'NEWDC2' pour le cycle complet (baisse alors $RAM a 2048MB)
 # -------------------------------------------------------
 
 # Verif prealable : l'ISO DOIT exister, sinon la VM demarre dans le vide (boot PXE).
