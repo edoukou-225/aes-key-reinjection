@@ -13,7 +13,7 @@ Référence de secours si les scripts `00-Create-*` coincent. Mêmes réglages q
 
 ### Hyper-V (Gestionnaire Hyper-V, en administrateur)
 1. **Commutateur** : *Gestionnaire de commutateur virtuel* → **Interne** → nom `adlab`.
-2. **Nouvelle VM** : **Génération 2**, mémoire 2560 Mo, réseau `adlab`, nouveau disque 40 Go.
+2. **Nouvelle VM** : **Génération 2**, mémoire 2560 Mo (**décocher la mémoire dynamique** : déconseillée pour un contrôleur de domaine), réseau `adlab`, nouveau disque 40 Go.
 3. À l'étape *Options d'installation* : **Installer un système d'exploitation à partir d'un fichier image de démarrage** → sélectionner le **fichier `.iso`** (pas le dossier).
 4. **Paramètres de la VM** :
    - *Processeur* : 2.

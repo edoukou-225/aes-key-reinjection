@@ -13,7 +13,7 @@ Fallback reference if the `00-Create-*` scripts get stuck. Same settings as the 
 
 ### Hyper-V (Hyper-V Manager, as administrator)
 1. **Switch**: *Virtual Switch Manager* → **Internal** → name `adlab`.
-2. **New VM**: **Generation 2**, 2560 MB memory, network `adlab`, new 40 GB disk.
+2. **New VM**: **Generation 2**, 2560 MB memory (**uncheck dynamic memory**: not recommended for a domain controller), network `adlab`, new 40 GB disk.
 3. At the *Installation Options* step: **Install an operating system from a bootable image file** → select the **`.iso` file** (not the folder).
 4. **VM settings**:
    - *Processor*: 2.
