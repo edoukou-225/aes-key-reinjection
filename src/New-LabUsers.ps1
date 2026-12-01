@@ -20,7 +20,8 @@ function New-LabUsers {
         [Parameter(Mandatory)] [int] $Count,
         [string] $Prefix   = 'u',
         [string] $OUName   = 'LabUsers',
-        [string] $Password = 'LabP@ssw0rd!2026',
+        # Mot de passe commun des comptes de labo. Jamais en dur : demandé (masqué) s'il est omis.
+        [SecureString] $Password,
         [string] $Server   = $env:USERDNSDOMAIN,
         [int]    $StartAt  = 1          # pour répartir la création sur plusieurs consoles en parallèle
     )
@@ -33,7 +34,11 @@ function New-LabUsers {
         Write-Host "OU créée : $ou" -ForegroundColor DarkCyan
     }
 
-    $sec = ConvertTo-SecureString $Password -AsPlainText -Force
+    if (-not $Password -or $Password.Length -eq 0) {
+        $Password = Read-Host -AsSecureString 'Mot de passe des comptes de labo (le MEME dans la source et la cible)'
+    }
+    if ($Password.Length -eq 0) { throw 'Mot de passe vide : relance et saisis un mot de passe conforme à la politique du domaine.' }
+    $sec = $Password
     $end = $StartAt + $Count - 1
     $sw  = [System.Diagnostics.Stopwatch]::StartNew()
     $done = 0; $err = 0
@@ -59,4 +64,4 @@ function New-LabUsers {
     Write-Host ("Débit observé => estimation pour 500 000 : ~{0:n1} h" -f (500000/$rate/3600)) -ForegroundColor Yellow
 }
 
-Write-Host "Fonction chargée : New-LabUsers -Count <n> [-Prefix u] [-OUName LabUsers] [-Server <domaine>]" -ForegroundColor Green
+Write-Host "Fonction chargée : New-LabUsers -Count <n> [-Prefix u] [-OUName LabUsers] [-Server <domaine>] [-Password <SecureString>]" -ForegroundColor Green

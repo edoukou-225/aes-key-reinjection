@@ -12,11 +12,17 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Source','Target')][string] $Role,
     [int]    $Count    = 2000,
-    [string] $Password = 'LabP@ssw0rd!2026',
+    # Mot de passe des comptes de labo : jamais en dur, demandé (masqué) s'il est omis.
+    # Il doit être IDENTIQUE côté Source et côté Target (sinon la preuve de logon échoue).
+    [SecureString] $Password,
     [string] $Prefix   = 'u'
 )
 $ErrorActionPreference = 'Stop'
 Import-Module DSInternals -ErrorAction Stop
+if (-not $Password -or $Password.Length -eq 0) {
+    $Password = Read-Host -AsSecureString 'Mot de passe des comptes de labo (le MEME dans la source et la cible)'
+}
+if ($Password.Length -eq 0) { throw 'Mot de passe vide : relance et saisis un mot de passe conforme à la politique du domaine.' }
 . "$PSScriptRoot\..\src\New-LabUsers.ps1"
 . "$PSScriptRoot\..\src\Test-KerberosAesCrossRealm.ps1"
 
@@ -28,7 +34,7 @@ if ($Role -eq 'Target') {
     #    (RC4_ONLY). C'est l'étape du §6.2 de la méthode.
     #    NB : vérifie les paramètres de Set-SamAccountPasswordHash sur ta version de DSInternals
     #    (Get-Help Set-SamAccountPasswordHash) ; c'est la commande qui a servi à créer cet état.
-    $ntHex = ConvertTo-NTHash (ConvertTo-SecureString $Password -AsPlainText -Force)
+    $ntHex = ConvertTo-NTHash $Password
     $nb    = (Get-ADDomain).NetBIOSName
     $ou    = "OU=LabUsers,$((Get-ADDomain).DistinguishedName)"
     Write-Host "Création de l'état RC4_ONLY sur les comptes cible..." -ForegroundColor Cyan

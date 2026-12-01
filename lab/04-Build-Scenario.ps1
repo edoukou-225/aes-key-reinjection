@@ -18,18 +18,25 @@ param(
     [Parameter(Mandatory)][ValidateSet('Source','Target')][string] $Role,
     [int]    $CountC   = 500,            # population C (recuperable)
     [int]    $CountB   = 100,            # population B (irreductible)
-    [string] $Password = 'LabP@ssw0rd!2026'
+    # Mot de passe des comptes de labo : jamais en dur, demande (masque) s'il est omis.
+    # Il doit etre IDENTIQUE cote Source et cote Target (sinon la preuve de logon echoue).
+    [SecureString] $Password
 )
 $ErrorActionPreference = 'Stop'
 Import-Module DSInternals -ErrorAction Stop
 . "$PSScriptRoot\..\src\New-LabUsers.ps1"
 . "$PSScriptRoot\..\src\Test-KerberosAesCrossRealm.ps1"
 
+if (-not $Password -or $Password.Length -eq 0) {
+    $Password = Read-Host -AsSecureString 'Mot de passe des comptes de labo (le MEME dans la source et la cible)'
+}
+if ($Password.Length -eq 0) { throw 'Mot de passe vide : relance et saisis un mot de passe conforme a la politique du domaine.' }
+
 $dn = (Get-ADDomain).DistinguishedName
 $nb = (Get-ADDomain).NetBIOSName
-$nt = ConvertTo-NTHash (ConvertTo-SecureString $Password -AsPlainText -Force)
+$nt = ConvertTo-NTHash $Password
 
-function Strip-Aes([string]$Ou) {
+function Remove-LabAesKey([string]$Ou) {
     # Remet le hash NT seul -> efface l'AES (etat RC4_ONLY). C'est l'etape du SS6.2.
     Get-ADUser -Filter * -SearchBase "OU=$Ou,$dn" -ErrorAction SilentlyContinue | ForEach-Object {
         Set-SamAccountPasswordHash -SamAccountName $_.SamAccountName -Domain $nb -NTHash $nt
@@ -43,13 +50,13 @@ New-LabUsers -Count $CountB -Prefix 'b' -OUName 'LabB' -Password $Password
 if ($Role -eq 'Source') {
     # Dans la SOURCE : on prive la population B de son AES (simule des dormants sans AES).
     Write-Host "Source : population B ramenee a RC4 (pas d'AES a copier)..." -ForegroundColor Cyan
-    Strip-Aes 'LabB'
+    Remove-LabAesKey 'LabB'
 }
 if ($Role -eq 'Target') {
     # Dans la CIBLE : tout en RC4_ONLY (etat "migre ADMT"), C ET B.
     Write-Host "Cible : populations C et B ramenees a RC4_ONLY (etat migre)..." -ForegroundColor Cyan
-    Strip-Aes 'LabC'
-    Strip-Aes 'LabB'
+    Remove-LabAesKey 'LabC'
+    Remove-LabAesKey 'LabB'
 }
 
 # 2) Temoins
