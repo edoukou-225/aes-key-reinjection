@@ -36,7 +36,7 @@ clé AES = PBKDF2-HMAC-SHA1( mot_de_passe_en_clair, sel, 4096 itérations )   [R
 hash NT = MD4( mot_de_passe )   — sans sel, à sens unique
 ```
 
-Le clair et le sel, nécessaires au calcul AES, **ne sont pas contenus** dans le hash NT. Aucune fonction `hash NT → clé AES` n'existe. Les clés AES n'apparaissent qu'à un **évènement mot de passe en clair** (changement/reset/synchro) **ou** si elles existent déjà ailleurs et qu'on les réimporte.
+Le clair et le sel, nécessaires au calcul AES, **ne sont pas contenus** dans le hash NT. Aucune fonction `hash NT → clé AES` n'existe. Les clés AES n'apparaissent qu'à un **événement mot de passe en clair** (changement/reset/synchro) **ou** si elles existent déjà ailleurs et qu'on les réimporte.
 
 ## 3. L'idée : les clés AES existent déjà dans la base source
 
@@ -44,11 +44,11 @@ Le clair et le sel, nécessaires au calcul AES, **ne sont pas contenus** dans le
 
 **Deux populations en découlent, et l'outil les sépare automatiquement :**
 - **Population C — récupérable (`C_Reinject`)** : comptes dont les clés AES **existent dans la source**. On les réinjecte → AES restauré **sans reset**. C'est la **grande majorité** des utilisateurs actifs.
-- **Population B — irréductible (`B_PasswordEvent`)** : comptes **sans AES même dans la source** (dormants, mot de passe jamais changé depuis > 12-15 ans). Aucune clé à copier → seul un **évènement mot de passe** (synchro / changement / reset) les corrige. On la **mesure avant** de se lancer, pour savoir ce qui restera à traiter autrement.
+- **Population B — irréductible (`B_PasswordEvent`)** : comptes **sans AES même dans la source** (dormants, mot de passe jamais changé depuis > 12-15 ans). Aucune clé à copier → seul un **événement mot de passe** (synchro / changement / reset) les corrige. On la **mesure avant** de se lancer, pour savoir ce qui restera à traiter autrement.
 
 ## 4. Le sel, et le renommage de domaine
 
-Une clé AES est **salée** : `sel = REALM (nom DNS en MAJUSCULES) + nom du principal`. Si la migration **renomme le domaine** (realm), le sel « par défaut » change. La clé source n'est alors valide dans la cible que si **le KDC cible advertise le sel d'origine** (source) qu'on lui copie, pour que le mot de passe inchangé de l'utilisateur dérive bien la clé copiée. C'est le point qu'aucune documentation ne garantit explicitement — et que le laboratoire a tranché (§6).
+Une clé AES est **salée** : `sel = REALM (nom DNS en MAJUSCULES) + nom du principal`. Si la migration **renomme le domaine** (realm), le sel « par défaut » change. La clé source n'est alors valide dans la cible que si **le KDC cible annonce le sel d'origine** (source) qu'on lui copie, pour que le mot de passe inchangé de l'utilisateur dérive bien la clé copiée. C'est le point qu'aucune documentation ne garantit explicitement — et que le laboratoire a tranché (§6).
 
 ## 5. Solution : réinjection hors ligne, sel préservé
 
@@ -62,15 +62,15 @@ Une clé AES est **salée** : `sel = REALM (nom DNS en MAJUSCULES) + nom du prin
 - Lecture des bases **hors ligne** via copie IFM (`ntdsutil "activate instance ntds" "ifm" "create full <dossier>"`), module DSInternals.
 
 ### 6.2 Primitive — 1 compte, cross-realm
-1. Source `user0001` : `AES256 + AES128` présents, sel `OLD.LOCALuser0001`.
-2. Cible `user0001` ramené à l'état « migré ADMT » (hash NT seul, AES effacé via `Set-SamAccountPasswordHash`) → **`RC4_ONLY`**.
+1. Source `u0000001` : `AES256 + AES128` présents, sel `OLD.LOCALu0000001`.
+2. Cible `u0000001` ramené à l'état « migré ADMT » (hash NT seul, AES effacé via `Set-SamAccountPasswordHash`) → **`RC4_ONLY`**.
 3. Injection hors ligne des clés source (NT + `supplementalCredentials`) dans la base cible → **`AES_OK`**, sel conservé `OLD.LOCAL…` (et non `NEW.LOCAL…`).
 4. Compte forcé en **AES-only** (`msDS-SupportedEncryptionTypes = 0x18`), mot de passe **inchangé**.
 5. Logon depuis un poste membre de `NEW.LOCAL` → **réussi**.
 
 **Preuves :** `klist` → TGT `initial` + `pre_authent`, **clé de session AES-256**. Événements DC : `4768` en **etype `0x12` (AES256)**, code `0x0` ; **aucun `4771`** (échec préauth), **aucun `4776`** (NTLM). Le compte en `0x18` sans repli RC4 écarte tout faux positif NTLM.
 
-**Conclusion :** le KDC cible (realm renommé) **advertise le sel source copié**. La réinjection cross-realm fonctionne, sans reset, transparente pour l'utilisateur.
+**Conclusion :** le KDC cible (realm renommé) **annonce le sel source copié**. La réinjection cross-realm fonctionne, sans reset, transparente pour l'utilisateur.
 
 ### 6.3 Masse & cycle complet
 - **Montée progressive** (jusqu'à 10 000 comptes de labo appariés par `sAMAccountName`) : **0 erreur**, échantillons `AES_OK` + sel source.
@@ -130,7 +130,7 @@ Tester le logon avec un bind `DirectoryEntry` (ou tout *Negotiate*) est **trompe
 
 ## 10. Population irréductible & auto-réparants
 
-- **Population B (irréductible, cf. §3) :** aucune clé AES à copier → seul un **évènement mot de passe** (synchro / changement / reset) la corrige. L'audit **chiffre** cette population (`SOURCE_NO_AES`) avant de se lancer.
+- **Population B (irréductible, cf. §3) :** aucune clé AES à copier → seul un **événement mot de passe** (synchro / changement / reset) la corrige. L'audit **chiffre** cette population (`SOURCE_NO_AES`) avant de se lancer.
 - **Auto-réparants :** comptes **machines** (~30 j), **gMSA/dMSA** — aucune action, hors pont RC4 le temps d'un cycle.
 
 ## 11. Procédure de bascule globale (vue d'ensemble)
@@ -162,9 +162,9 @@ Tester le logon avec un bind `DirectoryEntry` (ou tout *Negotiate*) est **trompe
 
 ## 15. Références
 
-- RFC 3962 — AES Encryption for Kerberos 5 (dérivation PBKDF2 + DK, 4096 itérations).
+- [RFC 3962](https://www.rfc-editor.org/rfc/rfc3962) — AES Encryption for Kerberos 5 (dérivation PBKDF2 + DK, 4096 itérations).
 - Microsoft — AD Hardening Series : *Enforcing AES for Kerberos* (ADMT ne synchronise que le hash NTLM ; reset = génération des clés).
-- DSInternals (Grafnetter) — `Get-ADDBAccount` / `Get-ADReplAccount` / `Set-ADDBAccountPasswordHash` (entrée pipeline ByPropertyName) / `Set-SamAccountPasswordHash` / `Get-BootKey`.
+- [DSInternals](https://github.com/MichaelGrafnetter/DSInternals) (Grafnetter) — `Get-ADDBAccount` / `Get-ADReplAccount` / `Set-ADDBAccountPasswordHash` (entrée pipeline ByPropertyName) / `Set-SamAccountPasswordHash` / `Get-BootKey`.
 - Microsoft — bascule RC4→AES du KDC (durcissement Kerberos récent).
 
 ## Annexe A — Sauvegarde d'état système (Windows Server Backup)

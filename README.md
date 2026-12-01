@@ -20,7 +20,8 @@ ADMT ne transporte que le hash NT ; les clés AES ne sont pas copiées. Dans un 
 | `src/Measure-KerberosKeyState.ps1` | Audit : qui a besoin d'AES — **population C** (récupérable) vs **B** (irréductible). |
 | `src/Test-KerberosAesCrossRealm.ps1` | Preuve sur 1 compte + verdict de logon Kerberos. |
 | `src/New-LabUsers.ps1` | Peuplement de laboratoire (`-StartAt` pour paralléliser). |
-| `docs/` | Méthode détaillée + annexes pratiques. |
+| `docs/` | Méthode détaillée, preuves de labo (`PROOFS.md`) + annexes pratiques. |
+| `lab/` | Laboratoire de rejeu : création des VMs (Hyper-V / VirtualBox), forêts `OLD.LOCAL` / `NEW.LOCAL`, scénario de test — voir [`lab/README.md`](lab/README.md). |
 
 ## Prérequis
 

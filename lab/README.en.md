@@ -31,4 +31,4 @@ Build two **isolated** forests with **different names** (cross-realm test) and r
 
 > 🔑 **Lab account password.** No password is written in the scripts: `03`, `04` (and `New-LabUsers`) **prompt for it at launch** (masked input). Enter **the same one** on the source and target sides, otherwise the logon proof fails. To automate: `-Password (Read-Host -AsSecureString)`.
 
-At the end you have **anonymized evidence** (`Show-KeyState` captures `RC4_ONLY → AES_OK`, injection summary, AES-256 `klist`, event `4768` etype `0x12`, `replsummary`) **tied to no real environment** — exactly what is needed to illustrate the article.
+At the end you have **anonymized evidence** (`Show-KeyState` captures `RC4_ONLY → AES_OK`, injection summary, AES-256 `klist`, event `4768` etype `0x12`, `replsummary`) **tied to no real environment** — enough to document and illustrate the method.

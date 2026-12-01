@@ -20,7 +20,8 @@ ADMT only carries the NT hash; AES keys aren't copied. In a hardened AES-only do
 | `src/Measure-KerberosKeyState.ps1` | Audit: who needs AES — **population C** (recoverable) vs **B** (irreducible). |
 | `src/Test-KerberosAesCrossRealm.ps1` | Single-account proof + Kerberos logon verdict. |
 | `src/New-LabUsers.ps1` | Lab population (`-StartAt` to parallelize). |
-| `docs/` | Detailed method + practical appendices. |
+| `docs/` | Detailed method, lab evidence (`PROOFS.en.md`) + practical appendices. |
+| `lab/` | Replay lab: VM creation (Hyper-V / VirtualBox), `OLD.LOCAL` / `NEW.LOCAL` forests, test scenario — see [`lab/README.en.md`](lab/README.en.md). |
 
 ## Prerequisites
 
@@ -53,7 +54,7 @@ Invoke-AesKeyReinjection ... -Execute -BatchSize 50000
 
 ## Security
 
-See [`SECURITY.md`](SECURITY.md). In short: artifacts = **Tier-0**, lab first, tested backups, never commit real data.
+See [`SECURITY.en.md`](SECURITY.en.md). In short: artifacts = **Tier-0**, lab first, tested backups, never commit real data.
 
 ## License
 

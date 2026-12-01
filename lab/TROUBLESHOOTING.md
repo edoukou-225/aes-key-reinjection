@@ -2,7 +2,7 @@
 
 *🇬🇧 English version: [`TROUBLESHOOTING.en.md`](TROUBLESHOOTING.en.md)*
 
-- [Montage manuel des VMs](#montage-manuel-des-vms) — si `00-Create-*` échoue sur ta version d'hyperviseur.
+- [Montage manuel des VMs](#montage-manuel-des-vms) — si `00-Create-*` échoue sur votre version d'hyperviseur.
 - [Lab VirtualBox lent](#lab-virtualbox-lent) — VBS / Hyper-V actif sur l'hôte.
 
 ---
@@ -55,15 +55,15 @@ systeminfo | findstr /C:"Hyper-V"
 « **Un hyperviseur a été détecté** » = cause confirmée. Autre indice : icône **tortue/escargot** en bas de la fenêtre de la VM (au lieu d'un « V »).
 
 ### Corriger — Option A (la plus sûre, recommandée) : entrée de démarrage dédiée
-Ne change **rien** à ton démarrage habituel. Invite **admin** :
+Ne change **rien** à votre démarrage habituel. Invite **admin** :
 ```
 bcdedit /copy {current} /d "Windows (Lab sans Hyper-V)"
 bcdedit /set {GUID_affiché} hypervisorlaunchtype off
 ```
-Au prochain démarrage, choisis **« Windows (Lab sans Hyper-V) »** pour le lab. Sans hyperviseur lancé, VBS/HVCI n'est pas actif pour cette session → VirtualBox récupère VT-x. Ton entrée normale reste intacte.
+Au prochain démarrage, choisissez **« Windows (Lab sans Hyper-V) »** pour le lab. Sans hyperviseur lancé, VBS/HVCI n'est pas actif pour cette session → VirtualBox récupère VT-x. Votre entrée normale reste intacte.
 **Revenir en arrière :** `bcdedit /delete {GUID}` (supprime juste l'entrée de lab).
 
-### Corriger — Option B (globale, si tu préfères) : désactiver l'hyperviseur
+### Corriger — Option B (globale, si vous préférez) : désactiver l'hyperviseur
 ```
 bcdedit /set hypervisorlaunchtype off
 ```
@@ -78,7 +78,7 @@ VBoxManage modifyvm "NEWDC1" --ioapic on
 + **Additions invité** (souris/affichage fluides) + plan d'alimentation **Performances élevées** (`powercfg /setactive SCHEME_MIN`).
 
 ### Compromis à connaître
-Tant que l'hyperviseur est désactivé (Option B, ou pendant que tu es dans l'entrée « Lab » de l'Option A) : **Hyper-V, WSL2, Docker Desktop (backend WSL2), Windows Sandbox et l'« Intégrité de la mémoire » sont inactifs**. C'est voulu (c'est ce qui rend VT-x à VirtualBox), **temporaire et réversible**. Si tu utilises Docker/WSL2 au quotidien, l'**Option A** est idéale : ton démarrage normal garde tout.
+Tant que l'hyperviseur est désactivé (Option B, ou pendant que vous êtes dans l'entrée « Lab » de l'Option A) : **Hyper-V, WSL2, Docker Desktop (backend WSL2), Windows Sandbox et l'« Intégrité de la mémoire » sont inactifs**. C'est voulu (c'est ce qui rend VT-x à VirtualBox), **temporaire et réversible**. Si vous utilisez Docker/WSL2 au quotidien, l'**Option A** est idéale : votre démarrage normal conserve tout.
 
 ### Si c'est encore lent après coup (cause autre qu'Hyper-V)
 - **Server Core** (sans interface graphique) pour les VMs → beaucoup plus léger ; les preuves sont des sorties PowerShell, parfaites en capture console.

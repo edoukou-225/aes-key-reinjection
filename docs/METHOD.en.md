@@ -4,7 +4,7 @@
 
 > **Public / anonymized version.** Method and tooling to give back **AES** Kerberos keys to accounts that, after a migration, are left with only their NT hash (RC4) — **without resetting passwords or involving users**, even when the domain is **renamed**. Validated in a lab; **not supported by Microsoft** (see warnings).
 
-> ✅ **Fully reproduced** in a neutral `OLD.LOCAL` / `NEW.LOCAL` lab (from the single-account proof to the 2-DC cycle with populations C and B) — see [`PROOFS.md`](PROOFS.md) and [`../lab/README.en.md`](../lab/README.en.md).
+> ✅ **Fully reproduced** in a neutral `OLD.LOCAL` / `NEW.LOCAL` lab (from the single-account proof to the 2-DC cycle with populations C and B) — see [`PROOFS.en.md`](PROOFS.en.md) and [`../lab/README.en.md`](../lab/README.en.md).
 
 > ⚠️ **Read first.** This method edits the `ntds.dit` database offline and handles domain secrets. It is **unsupported by Microsoft**, **high-risk**, and meant for experienced AD administrators, in a **maintenance window**, backed by **tested backups** and a security review (PASSI audit or equivalent). Any copy of `ntds.dit` / `SYSTEM` hive / IFM = **all of the domain's secrets** → mandatory **Tier-0** handling. Test in an isolated lab first.
 
@@ -62,8 +62,8 @@ An AES key is **salted**: `salt = REALM (DNS name in UPPERCASE) + principal name
 - Databases read **offline** via IFM copy (`ntdsutil "activate instance ntds" "ifm" "create full <folder>"`), DSInternals module.
 
 ### 6.2 Primitive — 1 account, cross-realm
-1. Source `user0001`: `AES256 + AES128` present, salt `OLD.LOCALuser0001`.
-2. Target `user0001` brought to the "ADMT-migrated" state (NT hash only, AES wiped via `Set-SamAccountPasswordHash`) → **`RC4_ONLY`**.
+1. Source `u0000001`: `AES256 + AES128` present, salt `OLD.LOCALu0000001`.
+2. Target `u0000001` brought to the "ADMT-migrated" state (NT hash only, AES wiped via `Set-SamAccountPasswordHash`) → **`RC4_ONLY`**.
 3. Offline injection of the source keys (NT + `supplementalCredentials`) into the target DB → **`AES_OK`**, salt kept as `OLD.LOCAL…` (not `NEW.LOCAL…`).
 4. Account forced to **AES-only** (`msDS-SupportedEncryptionTypes = 0x18`), password **unchanged**.
 5. Logon from a `NEW.LOCAL` member workstation → **success**.
@@ -162,9 +162,9 @@ Testing the logon with a `DirectoryEntry` bind (or any *Negotiate*) is **mislead
 
 ## 15. References
 
-- RFC 3962 — AES Encryption for Kerberos 5 (PBKDF2 + DK derivation, 4096 iterations).
+- [RFC 3962](https://www.rfc-editor.org/rfc/rfc3962) — AES Encryption for Kerberos 5 (PBKDF2 + DK derivation, 4096 iterations).
 - Microsoft — AD Hardening Series: *Enforcing AES for Kerberos* (ADMT only syncs the NTLM hash; a reset generates the keys).
-- DSInternals (Grafnetter) — `Get-ADDBAccount` / `Get-ADReplAccount` / `Set-ADDBAccountPasswordHash` (ByPropertyName pipeline input) / `Set-SamAccountPasswordHash` / `Get-BootKey`.
+- [DSInternals](https://github.com/MichaelGrafnetter/DSInternals) (Grafnetter) — `Get-ADDBAccount` / `Get-ADReplAccount` / `Set-ADDBAccountPasswordHash` (ByPropertyName pipeline input) / `Set-SamAccountPasswordHash` / `Get-BootKey`.
 - Microsoft — KDC RC4→AES hardening (recent Kerberos hardening).
 
 ## Appendix A — System State backup (Windows Server Backup)

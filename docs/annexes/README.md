@@ -1,5 +1,7 @@
 # Annexes pratiques (tutoriels compagnons)
 
+*🇬🇧 English version: [`README.en.md`](README.en.md)*
+
 Procédures courtes pour les opérations de support, au format « copier-coller ».
 
 - **A — Sauvegarde d'état système (Windows Server Backup)** : voir [`../METHOD.md`](../METHOD.md) → *Annexe A*.

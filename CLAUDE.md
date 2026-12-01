@@ -42,14 +42,14 @@ Ces règles priment sur toute demande. Si une tâche entre en conflit avec elles
 ├── CLAUDE.md                     # ce fichier (contexte Claude Code)
 ├── README.md / README.en.md      # présentation, démarrage rapide, contenu (FR/EN)
 ├── LICENSE                       # MIT, © 2026 Ahsen Assika
-├── CONTRIBUTING.md               # comment contribuer
-├── SECURITY.md                   # politique de sécurité, rappel Tier-0
+├── CONTRIBUTING.md / .en.md     # comment contribuer (FR/EN)
+├── SECURITY.md / .en.md         # politique de sécurité, signalement privé GitHub, rappel Tier-0
 ├── .gitignore                    # bloque TOUS les secrets AD (ne pas affaiblir)
 ├── docs/
 │   ├── METHOD.md / METHOD.en.md  # LA méthode détaillée : crypto, sel/renommage,
 │   │                             #   perf, mise en prod/réplication, rollback, sécurité
-│   ├── PROOFS.md                 # mapping capture → preuve (figures de l'article/du lab)
-│   └── annexes/README.md         # annexes pratiques (IFM, snapshot, réplication…)
+│   ├── PROOFS.md / .en.md        # mapping capture → preuve (figures du lab)
+│   └── annexes/README.md / .en.md  # annexes pratiques (IFM, snapshot, réplication…)
 ├── src/                          # l'outillage (à exécuter DANS les VMs du labo)
 │   ├── Invoke-AesKeyReinjection.ps1   # injecteur de masse (voir §6)
 │   ├── Measure-KerberosKeyState.ps1   # audit état des clés (populations C/B)
@@ -65,7 +65,7 @@ Ces règles priment sur toute demande. Si une tâche entre en conflit avec elles
 │   ├── 04-Build-Scenario.ps1          # crée les populations C (récupérable) et B (irréductible)
 │   ├── README.md / README.en.md       # ordre d'exécution du labo (FR/EN)
 │   └── TROUBLESHOOTING.md / .en.md    # MONTAGE MANUEL des VMs + lenteur VBox (VBS/Hyper-V) (FR/EN)
-└── tests/README.md               # plan de test / rejeu
+└── tests/README.md / .en.md     # plan de test / rejeu
 ```
 
 ---
@@ -74,9 +74,9 @@ Ces règles priment sur toute demande. Si une tâche entre en conflit avec elles
 
 Détail complet dans `docs/METHOD.md`. L'essentiel :
 
-- **Crypto.** `clé AES = PBKDF2-HMAC-SHA1(mot_de_passe, sel, 4096)` ; `hash NT = MD4(mot_de_passe)`. Il n'existe **aucune** fonction `hash NT → AES`. Les clés AES n'apparaissent qu'à un évènement mot de passe, **ou** si elles existent déjà et qu'on les réimporte.
-- **Le sel.** `sel = REALM (en MAJUSCULES) + nom du principal`. Si le domaine est renommé, le sel « par défaut » change. La clé source reste valide **parce que le KDC cible advertise le sel source** qu'on lui copie. C'est le point clé validé en labo.
-- **Deux populations** (l'outil les sépare) : **C = récupérable** (AES présent dans la source → on réinjecte, sans reset) ; **B = irréductible** (pas d'AES même dans la source → seul un évènement mot de passe corrige ; on la **mesure** avant).
+- **Crypto.** `clé AES = PBKDF2-HMAC-SHA1(mot_de_passe, sel, 4096)` ; `hash NT = MD4(mot_de_passe)`. Il n'existe **aucune** fonction `hash NT → AES`. Les clés AES n'apparaissent qu'à un événement mot de passe, **ou** si elles existent déjà et qu'on les réimporte.
+- **Le sel.** `sel = REALM (en MAJUSCULES) + nom du principal`. Si le domaine est renommé, le sel « par défaut » change. La clé source reste valide **parce que le KDC cible annonce le sel source** qu'on lui copie. C'est le point clé validé en labo.
+- **Deux populations** (l'outil les sépare) : **C = récupérable** (AES présent dans la source → on réinjecte, sans reset) ; **B = irréductible** (pas d'AES même dans la source → seul un événement mot de passe corrige ; on la **mesure** avant).
 - **Primitive.** `Set-ADDBAccountPasswordHash -NTHash -SupplementalCredentials` (module **DSInternals** de M. Grafnetter) écrit hash NT + `supplementalCredentials` (clés AES + sel) dans une base **hors ligne**, sel **préservé**.
 - **Mise en production.** On n'écrit pas « à la place » de la prod : on édite **un** DC (NTDS arrêté), on **bloque sa réplication sortante** le temps de valider, puis on **rouvre la réplication** et l'AES se propage. Rollback = snapshot (avant propagation), restauration (catastrophe), ou récupération en avant.
 - **Piège de validation.** Un bind `DirectoryEntry`/Negotiate **retombe sur NTLM** silencieusement (le compte garde son hash NT) : ça donne un faux « OK ». Pour prouver l'AES : bind `LdapConnection` en `AuthType.Kerberos`, puis lire l'event **4768 etype 0x12 (AES256)** sur le DC.

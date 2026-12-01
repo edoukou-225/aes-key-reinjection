@@ -1,5 +1,7 @@
 # Contribuer
 
+*🇬🇧 English version: [`CONTRIBUTING.en.md`](CONTRIBUTING.en.md)*
+
 Merci de l'intérêt porté au projet. Quelques règles, vu la nature sensible de l'outil.
 
 ## Sécurité d'abord
