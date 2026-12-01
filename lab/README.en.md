@@ -28,6 +28,7 @@ Build two **isolated** forests with **different names** (cross-realm test) and r
 | 5 | `03-Populate-And-SimulateMigration.ps1 -Role Target` | Target DC (creates the `RC4_ONLY` state) |
 | 5b | `04-Build-Scenario.ps1 -Role Source` then `-Role Target` *(optional)* | Source DC then target DC: realistic scenario with populations **C** (recoverable) and **B** (irreducible) |
 | 6 | Follow [`../docs/METHOD.en.md`](../docs/METHOD.en.md) §6 → §9 | IFM, dry-run, injection, AES logon proof, (optional) 2-DC cycle |
+| 99 | `99-Remove-HyperV-Lab.ps1` then `-Execute` | **Host** (admin) → deletes the lab VMs, their disks (checkpoints included) and their folders. **Dry-run by default.** `-IncludeSwitches` also removes the `adlab` switch. Step 0 then rebuilds a clean lab |
 
 > 🔑 **Lab account password.** No password is written in the scripts: `03`, `04` (and `New-LabUsers`) **prompt for it at launch** (masked input). Enter **the same one** on the source and target sides, otherwise the logon proof fails. To automate: `-Password (Read-Host -AsSecureString)`.
 
