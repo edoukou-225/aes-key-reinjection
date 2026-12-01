@@ -46,7 +46,8 @@
 #>
 
 #Requires -Version 5.1
-Set-StrictMode -Version Latest
+# Set-StrictMode est pose DANS chaque fonction : au niveau du script, il s'appliquerait
+# a toute la session de qui charge ce fichier avec '. .\Test-KerberosAesCrossRealm.ps1'.
 
 
 function Show-KeyState {
@@ -70,6 +71,7 @@ function Show-KeyState {
         [Parameter(Mandatory,ParameterSetName='Offline')] [string] $DatabasePath,
         [Parameter(Mandatory,ParameterSetName='Offline')] [string] $BootKeyHex
     )
+    Set-StrictMode -Version Latest
     Import-Module DSInternals -ErrorAction Stop
 
     $acc = if ($PSCmdlet.ParameterSetName -eq 'Online') {
@@ -143,6 +145,7 @@ function Invoke-OfflineKeyCopy {
         [Parameter(Mandatory)] [string] $Sam,
         [string] $TargetDatabasePath   # vide => auto-detection du chemin reel de ntds.dit (C:, E:, ...)
     )
+    Set-StrictMode -Version Latest
     Import-Module DSInternals -ErrorAction Stop
 
     # Detecte le chemin reel de la base dans le registre si non fourni (quel que soit le disque).
@@ -214,6 +217,7 @@ function Get-KerberosLogonVerdict {
         [string] $Dc = $env:COMPUTERNAME,
         [int]    $MinutesBack = 10
     )
+    Set-StrictMode -Version Latest
     $start = (Get-Date).AddMinutes(-$MinutesBack)
 
     # 4768 = TGT delivre (succes) ; 4771 = echec de pre-authentification Kerberos
