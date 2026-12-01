@@ -1,4 +1,43 @@
-# Dépannage — lab VirtualBox lent
+# Dépannage du lab
+
+- [Montage manuel des VMs](#montage-manuel-des-vms) — si `00-Create-*` échoue sur ta version d'hyperviseur.
+- [Lab VirtualBox lent](#lab-virtualbox-lent) — VBS / Hyper-V actif sur l'hôte.
+
+---
+
+## Montage manuel des VMs
+
+Référence de secours si les scripts `00-Create-*` coincent. Mêmes réglages que les scripts : 2 VMs `OLDDC` et `NEWDC1` (+ `NEWDC2` en option), 2560 Mo de RAM, 2 vCPU, disque 40 Go, une carte sur le réseau **interne isolé `adlab`**, une carte avec accès Internet.
+
+### Hyper-V (Gestionnaire Hyper-V, en administrateur)
+1. **Commutateur** : *Gestionnaire de commutateur virtuel* → **Interne** → nom `adlab`.
+2. **Nouvelle VM** : **Génération 2**, mémoire 2560 Mo, réseau `adlab`, nouveau disque 40 Go.
+3. À l'étape *Options d'installation* : **Installer un système d'exploitation à partir d'un fichier image de démarrage** → sélectionner le **fichier `.iso`** (pas le dossier).
+4. **Paramètres de la VM** :
+   - *Processeur* : 2.
+   - *Sécurité* : décocher **Activer le démarrage sécurisé** (ou garder le modèle « Microsoft Windows »).
+   - *Microprogramme* : monter le **Lecteur DVD** en **premier** dans l'ordre de démarrage.
+   - *Ajouter un matériel* → **Carte réseau** → `Default Switch` (Internet).
+5. Démarrer, puis **appuyer tout de suite sur une touche** au message « Press any key to boot from CD or DVD » (sinon : *Action → Réinitialiser*).
+
+Équivalent PowerShell pour une VM déjà créée sans ISO :
+```powershell
+Add-VMDvdDrive -VMName OLDDC -Path '<chemin>\WindowsServer.iso'
+Set-VMFirmware -VMName OLDDC -FirstBootDevice (Get-VMDvdDrive -VMName OLDDC)
+```
+
+### VirtualBox
+1. **Nouvelle** : nom `OLDDC`, image ISO = le **fichier `.iso`**, type *Windows Server 2022 (64-bit)*. Cocher **Ignorer l'installation sans surveillance** (*Skip Unattended Installation*).
+2. Mémoire 2560 Mo, **2 processeurs**, disque 40 Go.
+3. **Configuration** :
+   - *Système* : **Lecteur optique** en premier dans l'ordre d'amorçage ; **I/O APIC** activé (obligatoire avec 2 CPU).
+   - *Réseau* : Carte 1 = **Réseau interne** `adlab` ; Carte 2 = **NAT**.
+   - *Stockage* : vérifier que l'ISO est bien sur le lecteur optique.
+4. Répéter pour `NEWDC1` (et `NEWDC2`).
+
+---
+
+## Lab VirtualBox lent
 
 ## Symptôme
 VMs **extrêmement lentes** ; « ça n'avance que quand on bouge la souris ». Reproduit à l'identique sur plusieurs hôtes.

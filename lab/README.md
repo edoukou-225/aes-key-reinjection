@@ -18,6 +18,7 @@ Monte deux forêts **isolées** de **noms différents** (test cross-realm) et re
 
 | # | Script | Où |
 |---|---|---|
+| 0 | `00-Create-HyperV-Lab.ps1 -ISO '<chemin>\WindowsServer.iso'` **ou** `00-Create-VirtualBox-Lab.bat "<chemin>\WindowsServer.iso"` | **Hôte** Windows (admin pour Hyper-V) → crée les VMs. En cas d'échec : [montage manuel](TROUBLESHOOTING.md#montage-manuel-des-vms) |
 | 1 | `01-New-SourceForest.ps1` | VM source → forêt `OLD.LOCAL` (reboot) |
 | 2 | `01-New-TargetForest.ps1` | VM cible → forêt `NEW.LOCAL` (reboot) |
 | 3 | `02-Add-SecondTargetDC.ps1` *(option)* | 3e VM jointe à `NEW.LOCAL` → `DC2` (reboot) |

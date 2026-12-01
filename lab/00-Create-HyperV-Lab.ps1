@@ -1,4 +1,4 @@
-<#
+﻿<#
   Phase 0 (ALTERNATIVE Hyper-V) — cote HOTE Windows, en ADMINISTRATEUR.
   Cree le reseau interne isole + un reseau externe (Internet) et les VMs.
   A preferer a VirtualBox quand VBS / Integrite de la memoire est actif :
@@ -10,10 +10,14 @@
 #>
 #Requires -RunAsAdministrator
 #Requires -Version 5.1
+# Usage :  .\00-Create-HyperV-Lab.ps1 -ISO 'D:\chemin\vers\WindowsServer2022.iso'
+param(
+    # Chemin COMPLET du FICHIER .iso (pas du dossier qui le contient).
+    [string] $ISO = 'C:\ISO\WindowsServer2022_Eval.iso'
+)
 $ErrorActionPreference = 'Stop'
 
 # ---------------------- A ADAPTER ----------------------
-$ISO   = 'C:\ISO\WindowsServer2022_Eval.iso'
 $VMDir = 'C:\HyperV'
 $IntSw = 'adlab'                    # reseau INTERNE isole (AD / DNS / replication)
 $ExtSw = 'ext'                     # acces Internet (installer DSInternals, recuperer le depot)
@@ -23,9 +27,10 @@ $VMs   = 'OLDDC','NEWDC1'           # ajoute ,'NEWDC2' pour le cycle complet (ba
 # -------------------------------------------------------
 
 # Verif prealable : l'ISO DOIT exister, sinon la VM demarre dans le vide (boot PXE).
-if (-not (Test-Path $ISO)) {
-    throw "ISO introuvable : '$ISO'. Edite la variable `$ISO en haut du script avec le vrai chemin de ton ISO Windows Server (ex. C:\Users\toi\Documents\ISO\WS_2022.iso)."
+if (-not (Test-Path -LiteralPath $ISO -PathType Leaf)) {
+    throw "ISO introuvable : '$ISO'. Passe le chemin COMPLET du fichier .iso (pas le dossier) : .\00-Create-HyperV-Lab.ps1 -ISO 'C:\Users\toi\Documents\ISO\WS_2022.iso'"
 }
+$ISO = (Resolve-Path -LiteralPath $ISO).Path
 
 # 0) Hyper-V present ?
 if ((Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V-All).State -ne 'Enabled') {
@@ -39,12 +44,21 @@ if (-not (Get-VMSwitch -Name $IntSw -ErrorAction SilentlyContinue)) {
     Write-Host "Switch interne '$IntSw' cree." -ForegroundColor Green
 }
 
-# 2) Commutateur EXTERNE (Internet) — rebind BREF de la carte reseau de l'hote
-if (-not (Get-VMSwitch -Name $ExtSw -ErrorAction SilentlyContinue)) {
+# 2) Acces Internet. On prefere le "Default Switch" (NAT fourni par Windows 10/11) :
+#    aucun rebind de la carte de l'hote, fonctionne aussi en Wi-Fi.
+#    A defaut, commutateur EXTERNE (rebind BREF de la carte reseau de l'hote).
+if (Get-VMSwitch -Name 'Default Switch' -ErrorAction SilentlyContinue) {
+    $ExtSw = 'Default Switch'
+    Write-Host "Acces Internet via '$ExtSw' (NAT Windows)." -ForegroundColor Green
+} elseif (-not (Get-VMSwitch -Name $ExtSw -ErrorAction SilentlyContinue)) {
     $nic = Get-NetAdapter -Physical | Where-Object Status -eq 'Up' | Select-Object -First 1
     if ($nic) {
-        New-VMSwitch -Name $ExtSw -NetAdapterName $nic.Name -AllowManagementOS $true | Out-Null
-        Write-Host "Switch externe '$ExtSw' cree sur '$($nic.Name)'." -ForegroundColor Green
+        try {
+            New-VMSwitch -Name $ExtSw -NetAdapterName $nic.Name -AllowManagementOS $true | Out-Null
+            Write-Host "Switch externe '$ExtSw' cree sur '$($nic.Name)'." -ForegroundColor Green
+        } catch {
+            Write-Warning "Switch externe impossible sur '$($nic.Name)' (non bloquant) : $($_.Exception.Message)"
+        }
     } else {
         Write-Warning "Aucune carte physique UP trouvee : pas de switch externe. Tu transfereras les fichiers avec Copy-VMFile (Guest Service Interface active plus bas)."
     }
@@ -53,21 +67,33 @@ if (-not (Get-VMSwitch -Name $ExtSw -ErrorAction SilentlyContinue)) {
 # 3) Les VMs (Generation 2 / UEFI, Secure Boot OFF pour un eval sans tracas)
 New-Item $VMDir -ItemType Directory -Force | Out-Null
 foreach ($vm in $VMs) {
+    if (Get-VM -Name $vm -ErrorAction SilentlyContinue) {
+        Write-Warning "VM $vm deja presente : ignoree (supprime-la avec Remove-VM pour la recreer)."
+        continue
+    }
     $vhd = Join-Path $VMDir "$vm.vhdx"
     New-VM -Name $vm -MemoryStartupBytes $RAM -Generation 2 -NewVHDPath $vhd -NewVHDSizeBytes $Disk -SwitchName $IntSw -Path $VMDir | Out-Null
     Set-VM -Name $vm -ProcessorCount 2 -AutomaticCheckpointsEnabled $false -CheckpointType Standard
     if (Get-VMSwitch -Name $ExtSw -ErrorAction SilentlyContinue) {
         Add-VMNetworkAdapter -VMName $vm -SwitchName $ExtSw        # 2e carte = Internet
     }
-    Set-VMDvdDrive -VMName $vm -Path $ISO
-    Set-VMFirmware -VMName $vm -EnableSecureBoot Off -FirstBootDevice (Get-VMDvdDrive -VMName $vm)
+    # Une VM Generation 2 n'a PAS de lecteur DVD par defaut : Set-VMDvdDrive seul ne fait rien
+    # (sans erreur) -> VM sans ISO. On AJOUTE donc le lecteur avec l'ISO monte, puis on demarre dessus.
+    $dvd = Get-VMDvdDrive -VMName $vm
+    if ($dvd) { Set-VMDvdDrive -VMName $vm -Path $ISO }
+    else      { Add-VMDvdDrive -VMName $vm -Path $ISO }
+    $dvd = Get-VMDvdDrive -VMName $vm | Select-Object -First 1
+    if (-not $dvd -or $dvd.Path -ne $ISO) { throw "ISO non montee sur $vm." }
+    Set-VMFirmware -VMName $vm -EnableSecureBoot Off -FirstBootDevice $dvd
     # Active "Guest Service Interface" (Copy-VMFile) par GUID -> independant de la langue de Windows. Non bloquant.
     try { Get-VMIntegrationService -VMName $vm | Where-Object Id -like '*6C09BB55-D683-4DA0-8931-C9BF705F6480*' | Enable-VMIntegrationService }
     catch { Write-Warning "Guest Service Interface non active (non bloquant) : $($_.Exception.Message)" }
     Write-Host "VM $vm creee (NIC1=$IntSw, NIC2=$ExtSw)." -ForegroundColor Green
 }
 
-Write-Host "`nDemarrer :  Start-VM OLDDC ; vmconnect localhost OLDDC   (idem NEWDC1)" -ForegroundColor Cyan
+Write-Host "`nDemarrer :  vmconnect localhost OLDDC  puis cliquer 'Demarrer'   (idem NEWDC1)" -ForegroundColor Cyan
+Write-Host "  /!\ Au demarrage, 'Press any key to boot from CD or DVD' : appuie VITE sur une touche," -ForegroundColor Yellow
+Write-Host "      sinon la VM passe au reseau (PXE). Dans ce cas : Action > Reinitialiser, et rappuie." -ForegroundColor Yellow
 Write-Host "Installe Windows Server (Desktop Experience), puis suis lab\README.md : scripts 01 -> 03." -ForegroundColor Cyan
 Write-Host "Transfert du depot sans Internet, au besoin :" -ForegroundColor DarkCyan
-Write-Host "  Copy-VMFile OLDDC -SourcePath C:\vbox-share\aes-key-reinjection.zip -DestinationPath C:\lab\ -CreateFullPath -FileSource Host" -ForegroundColor DarkGray
+Write-Host "  Copy-VMFile OLDDC -SourcePath <chemin>\aes-key-reinjection.zip -DestinationPath C:\lab\ -CreateFullPath -FileSource Host" -ForegroundColor DarkGray

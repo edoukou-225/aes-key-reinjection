@@ -1,4 +1,4 @@
-<#
+﻿<#
   Lab de rejeu — Étape 2 (OPTIONNELLE).
   Ajoute un 2e DC (DC2) à la forêt NEW.LOCAL, pour rejouer le CYCLE COMPLET
   (réplication inter-sites + ouverture de réplication après injection).
@@ -18,12 +18,17 @@ Import-Module ADDSDeployment
 #   New-ADReplicationSubnet -Name '10.0.2.0/24' -Site 'SiteB'
 #   New-ADReplicationSiteLink -Name 'A-B' -SitesIncluded 'Default-First-Site-Name','SiteB'
 
+# Site du nouveau DC : remplace par 'SiteB' si tu as créé le 2e site ci-dessus.
+# (Pas de commentaire en fin de ligne apres un backtick : ca casse la continuation.)
+$SiteName = 'Default-First-Site-Name'
+
 $dsrm = Read-Host -AsSecureString 'Mot de passe DSRM'
-$cred = Get-Credential 'NEW\Administrateur'
+# Nom du compte admin selon la langue d'installation : NEW\Administrateur (FR) ou NEW\Administrator (EN).
+$cred = Get-Credential -Message 'Admin du domaine NEW.LOCAL (ex. NEW\Administrateur ou NEW\Administrator)'
 
 Install-ADDSDomainController `
     -DomainName 'NEW.LOCAL' -InstallDns `
-    -SiteName 'Default-First-Site-Name' `   # remplace par 'SiteB' si tu as créé le 2e site
+    -SiteName $SiteName `
     -Credential $cred `
     -SafeModeAdministratorPassword $dsrm `
     -Force
