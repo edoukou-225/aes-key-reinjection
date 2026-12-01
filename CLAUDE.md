@@ -63,8 +63,8 @@ Ces règles priment sur toute demande. Si une tâche entre en conflit avec elles
 │   ├── 02-Add-SecondTargetDC.ps1      # (option) 3e VM → 2e DC cible (cycle complet)
 │   ├── 03-Populate-And-SimulateMigration.ps1  # peuple + simule l'état « migré ADMT »
 │   ├── 04-Build-Scenario.ps1          # crée les populations C (récupérable) et B (irréductible)
-│   ├── README.md                      # ordre d'exécution du labo
-│   └── TROUBLESHOOTING.md             # lenteur VBox (VBS/Hyper-V) + MONTAGE MANUEL des VMs
+│   ├── README.md / README.en.md       # ordre d'exécution du labo (FR/EN)
+│   └── TROUBLESHOOTING.md / .en.md    # MONTAGE MANUEL des VMs + lenteur VBox (VBS/Hyper-V) (FR/EN)
 └── tests/README.md               # plan de test / rejeu
 ```
 
@@ -89,7 +89,7 @@ Détail complet dans `docs/METHOD.md`. L'essentiel :
 - **`src/Invoke-AesKeyReinjection.ps1`** — injecteur de masse, **deux passes** : (1) lecture source + classement + collecte des comptes C ; (2) **écriture pipeline** (base cible ouverte une seule fois). **Dry-run par défaut** (sans `-Execute`, n'écrit rien). Options : `-Limit n`, `-BatchSize n` (RAM plafonnée), exclusion `RID < 1000`, garde-fou anti-base-vivante, journal CSV sans secret.
 - **`src/Measure-KerberosKeyState.ps1`** — audit : état réel des clés par compte, streamé en CSV + synthèse ; `Compare-KerberosKeyState` fait le diff source/cible.
 - **`src/Test-KerberosAesCrossRealm.ps1`** — `Show-KeyState` (1 compte), `Invoke-OfflineKeyCopy` (injection 1 compte, arrêt/redémarrage NTDS + KDC), `Get-KerberosLogonVerdict` (lit les 4768/4771).
-- **`src/New-LabUsers.ps1`** — peuplement de labo (`-Count -Prefix -OUName -Password -StartAt`).
+- **`src/New-LabUsers.ps1`** — peuplement de labo (`-Count -Prefix -OUName -Password -StartAt`). `-Password` est un `SecureString`, **demandé (masqué) s'il est omis** : aucun mot de passe en dur (idem `lab/03` et `lab/04`).
 - **`lab/04-Build-Scenario.ps1`** — crée les populations `c*` (C, avec AES) et `b*` (B, privés d'AES même côté source), appariées par `sAMAccountName`, et ramène la cible en `RC4_ONLY`.
 
 Convention : **dry-run / mesure d'abord, écriture ensuite**. Tout nouveau script qui écrit doit avoir un dry-run par défaut.
@@ -100,7 +100,7 @@ Convention : **dry-run / mesure d'abord, écriture ensuite**. Tout nouveau scrip
 
 Les scripts `src/` et `lab/01`→`04` ont tourné en labo. Les deux scripts `lab/00-*` (création des VMs sur l'hôte) viennent d'être **corrigés mais pas encore re-testés sur un vrai hyperviseur** :
 
-- **`lab/00-Create-VirtualBox-Lab.bat`** : ajout de l'**auto-détection de `VBoxManage.exe`** (variable d'install VirtualBox puis chemins `Program Files`). Avant, il fallait lancer depuis le dossier de `VBoxManage` ou l'ajouter au PATH. **À valider** : exécuter sur un hôte Windows avec VirtualBox, vérifier que les 2 (ou 3) VMs se créent et bootent sur l'ISO.
+- **`lab/00-Create-VirtualBox-Lab.bat`** : ajout de l'**auto-détection de `VBoxManage.exe`** (variable d'install VirtualBox puis chemins `Program Files`). Avant, il fallait lancer depuis le dossier de `VBoxManage` ou l'ajouter au PATH. Le chemin de l'ISO se passe en **argument** (`00-Create-VirtualBox-Lab.bat "<chemin>\WS.iso"`, `00-Create-HyperV-Lab.ps1 -ISO ...`) : jamais de chemin personnel en dur dans le dépôt. **À valider** : exécuter sur un hôte Windows avec VirtualBox, vérifier que les 2 (ou 3) VMs se créent et bootent sur l'ISO.
 - **`lab/00-Create-HyperV-Lab.ps1`** : correction du **montage de l'ISO**. Une VM Génération 2 n'a pas de lecteur DVD par défaut → on fait maintenant `Add-VMDvdDrive` explicite, on capture l'objet lecteur, on le met en **tête de boot**, et on vérifie. Avant, l'ISO n'était jamais monté et la VM bootait en PXE. **À valider** : exécuter en **admin** sur un hôte Hyper-V, vérifier que l'ISO est monté et premier dans l'ordre de démarrage.
 
 Un **montage manuel** de secours (les deux hyperviseurs) est documenté dans `lab/TROUBLESHOOTING.md` → « Montage manuel des VMs ». Si l'automatisation coince sur une version précise, c'est la référence.

@@ -1,5 +1,7 @@
 # Lab de rejeu — reproduire la méthode de A à Z
 
+*🇬🇧 English version: [`README.en.md`](README.en.md)*
+
 Monte deux forêts **isolées** de **noms différents** (test cross-realm) et reproduis toute la chaîne, de la preuve 1 compte au cycle complet 2 DC.
 
 > ⚠️ **Laboratoire isolé uniquement.** Jamais en production ni sur un réseau d'entreprise. Ces scripts promeuvent des contrôleurs de domaine et manipulent des secrets — à n'utiliser que sur des VMs jetables, réseau privé.
@@ -24,6 +26,9 @@ Monte deux forêts **isolées** de **noms différents** (test cross-realm) et re
 | 3 | `02-Add-SecondTargetDC.ps1` *(option)* | 3e VM jointe à `NEW.LOCAL` → `DC2` (reboot) |
 | 4 | `03-Populate-And-SimulateMigration.ps1 -Role Source` | DC source |
 | 5 | `03-Populate-And-SimulateMigration.ps1 -Role Target` | DC cible (crée l'état `RC4_ONLY`) |
+| 5 bis | `04-Build-Scenario.ps1 -Role Source` puis `-Role Target` *(option)* | DC source puis DC cible : scénario réaliste avec populations **C** (récupérable) et **B** (irréductible) |
 | 6 | Suivre [`../docs/METHOD.md`](../docs/METHOD.md) §6 → §9 | IFM, dry-run, injection, preuve logon AES, (option) cycle 2 DC |
+
+> 🔑 **Mot de passe des comptes de labo.** Aucun mot de passe n'est écrit dans les scripts : `03`, `04` (et `New-LabUsers`) le **demandent au lancement** (saisie masquée). Saisis **le même** côté source et côté cible, sinon la preuve de logon échoue. Pour l'automatiser : `-Password (Read-Host -AsSecureString)`.
 
 À la fin, tu disposes de **preuves anonymisées** (captures `Show-KeyState` `RC4_ONLY → AES_OK`, bilan d'injection, `klist` AES-256, event `4768` etype `0x12`, `replsummary`) **non liées à aucun environnement réel** — exactement ce qu'il faut pour illustrer l'article.

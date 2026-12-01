@@ -4,6 +4,8 @@
 
 > **Public / anonymized version.** Method and tooling to give back **AES** Kerberos keys to accounts that, after a migration, are left with only their NT hash (RC4) — **without resetting passwords or involving users**, even when the domain is **renamed**. Validated in a lab; **not supported by Microsoft** (see warnings).
 
+> ✅ **Fully reproduced** in a neutral `OLD.LOCAL` / `NEW.LOCAL` lab (from the single-account proof to the 2-DC cycle with populations C and B) — see [`PROOFS.md`](PROOFS.md) and [`../lab/README.en.md`](../lab/README.en.md).
+
 > ⚠️ **Read first.** This method edits the `ntds.dit` database offline and handles domain secrets. It is **unsupported by Microsoft**, **high-risk**, and meant for experienced AD administrators, in a **maintenance window**, backed by **tested backups** and a security review (PASSI audit or equivalent). Any copy of `ntds.dit` / `SYSTEM` hive / IFM = **all of the domain's secrets** → mandatory **Tier-0** handling. Test in an isolated lab first.
 
 ## Quick glossary
