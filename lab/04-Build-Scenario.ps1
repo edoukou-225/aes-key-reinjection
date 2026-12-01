@@ -1,4 +1,4 @@
-<#
+﻿<#
   Lab de rejeu — Etape 4 : construire un scenario COMPLET et realiste, avec les
   deux populations que l'outil distingue :
 

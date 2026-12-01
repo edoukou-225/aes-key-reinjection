@@ -1,4 +1,4 @@
-<#
+﻿<#
   Lab de rejeu — Étape 3 : peupler les deux domaines et créer l'état « migré ADMT »
   (RC4 seul) côté cible, pour pouvoir prouver RC4_ONLY -> AES_OK.
 

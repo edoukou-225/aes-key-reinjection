@@ -1,4 +1,4 @@
-<#
+﻿<#
   Lab de rejeu — Étape 1 (SOURCE).
   À exécuter sur la VM destinée à être le DC SOURCE, en administrateur local,
   dans un réseau ISOLÉ. Promeut une nouvelle forêt OLD.LOCAL. Le serveur REDÉMARRE.

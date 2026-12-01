@@ -1,4 +1,4 @@
-<#
+﻿<#
   Lab de rejeu — Étape 1 (CIBLE).
   À exécuter sur la VM destinée à être le DC CIBLE (DC1), en administrateur local,
   dans un réseau ISOLÉ. Promeut une nouvelle forêt NEW.LOCAL (nom DIFFÉRENT de la
