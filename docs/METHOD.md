@@ -52,7 +52,7 @@ Une clé AES est **salée** : `sel = REALM (nom DNS en MAJUSCULES) + nom du prin
 
 ## 5. Solution : réinjection hors ligne, sel préservé
 
-**Primitive :** `Set-ADDBAccountPasswordHash -NTHash <src> -SupplementalCredentials <src>` (DSInternals) écrit, dans une base `ntds.dit` **hors ligne**, le hash NT **et** la structure `supplementalCredentials` complète (clés AES + sel). Le cmdlet n'ayant pas le clair, il ne recalcule rien : il réécrit les octets de clé et le sel **tels quels** (ré-encapsulés sous la boot key cible). Le **sel d'origine est donc préservé**. La documentation DSInternals indique que ce cmdlet « permet une migration de mot de passe cross-forest sans relation d'approbation ».
+**Primitive :** `Set-ADDBAccountPasswordHash -NTHash <src> -SupplementalCredentials <src>` (DSInternals) écrit, dans une base `ntds.dit` **hors ligne**, le hash NT **et** la structure `supplementalCredentials` complète (clés AES + sel). Le cmdlet n'ayant pas le clair, il ne recalcule rien : il réécrit les octets de clé et le sel **tels quels** (ré-encapsulés sous la boot key cible). Le **sel d'origine est donc préservé**. La documentation DSInternals précise que ce cmdlet permet aussi la migration de mots de passe entre bases ou entre forêts sans qu'une relation d'approbation soit en place (« Also enables cross-database / cross-forest password migration without the requirement of a domain trust being in place. »).
 
 ## 6. Validation en laboratoire
 
