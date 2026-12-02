@@ -52,7 +52,7 @@ An AES key is **salted**: `salt = REALM (DNS name in UPPERCASE) + principal name
 
 ## 5. Solution: offline reinjection, salt preserved
 
-**Primitive:** `Set-ADDBAccountPasswordHash -NTHash <src> -SupplementalCredentials <src>` (DSInternals) writes, into an **offline** `ntds.dit`, both the NT hash **and** the full `supplementalCredentials` structure (AES keys + salt). Since the cmdlet has no cleartext, it recomputes nothing: it rewrites the key bytes and the salt **as-is** (re-encapsulated under the target boot key). The **original salt is therefore preserved**. The DSInternals documentation states that this cmdlet "allows cross-forest password migration without a trust relationship."
+**Primitive:** `Set-ADDBAccountPasswordHash -NTHash <src> -SupplementalCredentials <src>` (DSInternals) writes, into an **offline** `ntds.dit`, both the NT hash **and** the full `supplementalCredentials` structure (AES keys + salt). Since the cmdlet has no cleartext, it recomputes nothing: it rewrites the key bytes and the salt **as-is** (re-encapsulated under the target boot key). The **original salt is therefore preserved**. The DSInternals documentation states that the cmdlet "also enables cross-database / cross-forest password migration without the requirement of a domain trust being in place."
 
 ## 6. Lab validation
 
