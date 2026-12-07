@@ -2,13 +2,13 @@
 
 *🇬🇧 English version: [`README.en.md`](README.en.md)*
 
-Redonne leurs **clés Kerberos AES** aux comptes qui, après une migration AD (ADMT/PES), n'ont plus que leur hash NT (RC4) — **sans réinitialiser les mots de passe ni solliciter les utilisateurs**, y compris en cas de **renommage de domaine**.
+Redonne leurs **clés Kerberos AES** aux comptes qui n'ont plus que leur hash NT (RC4) alors qu'une **copie source** de l'annuaire contient encore ces clés — **sans réinitialiser les mots de passe ni solliciter les utilisateurs**, y compris en cas de **renommage de domaine**. Cas archétypal : une migration **ADMT/PES** ; mais la méthode vaut pour tout outil qui ne transporte que le hash NT, et plus largement dès que des comptes ont perdu leur AES qu'une source détient encore.
 
 > ⚠️ **Opération non supportée par Microsoft, à haut risque.** Elle édite `ntds.dit` hors ligne et manipule des secrets de domaine. Réservée à des administrateurs AD avertis, en fenêtre de maintenance, adossée à des **sauvegardes testées** et à un **avis sécurité**. **Testez d'abord en laboratoire isolé.** Toute copie de `ntds.dit` / `SYSTEM` / IFM = **tous les secrets du domaine** → **Tier-0**.
 
 ## Pourquoi
 
-ADMT ne transporte que le hash NT ; les clés AES ne sont pas copiées. Dans un domaine durci AES-only (`msDS-SupportedEncryptionTypes = 0x18`), les comptes migrés ne peuvent plus s'authentifier en Kerberos. Mais **les clés AES existent déjà dans la base source** (générées à chaque changement de mot de passe depuis le niveau fonctionnel 2008) — il suffit de les **réinjecter hors ligne, sel d'origine préservé**. On ne « convertit » pas un hash NT en AES (impossible) : on recopie des clés qui existent déjà.
+Un outil comme ADMT ne transporte que le hash NT ; les clés AES ne sont pas copiées. Dans un domaine durci AES-only (`msDS-SupportedEncryptionTypes = 0x18`), les comptes concernés ne peuvent plus s'authentifier en Kerberos. Mais **les clés AES existent déjà dans la base source** (générées à chaque changement de mot de passe depuis le niveau fonctionnel 2008) — il suffit de les **réinjecter hors ligne, sel d'origine préservé**. On ne « convertit » pas un hash NT en AES (impossible) : on recopie des clés qui existent déjà.
 
 → **Méthode complète : [`docs/METHOD.md`](docs/METHOD.md)** — le « pourquoi » cryptographique, le point du renommage/sel, la mise en production (édition d'un DC + réplication), le rollback, la sécurité.
 

@@ -2,13 +2,13 @@
 
 *🇫🇷 Version française : [`README.md`](README.md)*
 
-Gives back their **AES Kerberos keys** to accounts that, after an AD migration (ADMT/PES), are left with only their NT hash (RC4) — **without resetting passwords or involving users**, even when the domain is **renamed**.
+Gives back their **AES Kerberos keys** to accounts left with only their NT hash (RC4) while a **source copy** of the directory still holds those keys — **without resetting passwords or involving users**, even when the domain is **renamed**. The archetypal case is an **ADMT/PES** migration, but the method applies to any tool that carries only the NT hash, and more broadly whenever accounts have lost AES keys that a source still holds.
 
 > ⚠️ **Microsoft-unsupported, high-risk operation.** It edits `ntds.dit` offline and handles domain secrets. For experienced AD administrators only, in a maintenance window, backed by **tested backups** and a **security review**. **Test in an isolated lab first.** Any copy of `ntds.dit` / `SYSTEM` / IFM = all of the domain's secrets → **Tier-0**.
 
 ## Why
 
-ADMT only carries the NT hash; AES keys aren't copied. In a hardened AES-only domain (`msDS-SupportedEncryptionTypes = 0x18`), migrated accounts can no longer authenticate with Kerberos. But **the AES keys already exist in the source database** (generated at every password change since DFL 2008) — you just **reinject them offline, original salt preserved**. You don't "convert" an NT hash to AES (impossible): you re-copy keys that already exist.
+A tool like ADMT only carries the NT hash; AES keys aren't copied. In a hardened AES-only domain (`msDS-SupportedEncryptionTypes = 0x18`), the affected accounts can no longer authenticate with Kerberos. But **the AES keys already exist in the source database** (generated at every password change since DFL 2008) — you just **reinject them offline, original salt preserved**. You don't "convert" an NT hash to AES (impossible): you re-copy keys that already exist.
 
 → **Full method: [`docs/METHOD.en.md`](docs/METHOD.en.md)** — the cryptographic "why", the rename/salt point, production rollout (editing a DC + replication), rollback, and security.
 
