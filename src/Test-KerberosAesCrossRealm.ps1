@@ -40,8 +40,8 @@
             Invoke-OfflineKeyCopy -SourceAccount $src -Sam user1
             Show-KeyState   (cible)   -> doit MAINTENANT montrer AES + sel OLD.REALM
    Phase 3  forcer l'AES (msDS-SupportedEncryptionTypes = 0x18)
-            tenter un logon avec le mot de passe INCHANGE
-            Get-KerberosLogonVerdict -> AES = gagne / echec preauth = perdu
+            Test-KerberosBind -Sam user1   (mot de passe INCHANGE, saisie masquee)
+            Get-KerberosLogonVerdict -Sam user1 -> PRE-AUTHENTIFICATION en AES = gagne
 =====================================================================
 #>
 
@@ -84,8 +84,9 @@ function Show-KeyState {
     if (-not $acc) { Write-Warning "Compte '$Sam' introuvable."; return }
 
     # Lecture des cles Kerberos "nouvelles" (AES) + du sel par defaut
-    $types = @(); $salt = $null
-    $kn = $acc.SupplementalCredentials.KerberosNew
+    # (un compte sans supplementalCredentials est un cas normal : RC4 seul)
+    $types = @(); $salt = $null; $kn = $null
+    if ($acc.SupplementalCredentials) { $kn = $acc.SupplementalCredentials.KerberosNew }
     if ($kn) {
         if ($kn.Credentials) { $types = @($kn.Credentials | ForEach-Object { "$($_.KeyType)" }) }
         $salt = $kn.DefaultSalt
@@ -127,6 +128,12 @@ function Invoke-OfflineKeyCopy {
         rien recalculer) ;
      3. redemarre NTDS (dans un finally : meme en cas d'erreur, le DC repart).
 
+   Refuse un compte integre (RID < 1000), et un compte dont le hash NT differe entre la
+   source et la cible (mot de passe change depuis la migration : on remettrait l'ancien).
+   Effets de bord sur le compte ecrit : pwdLastSet = maintenant, historique des mots de
+   passe reduit au mot de passe courant (comportement de Set-ADDBAccountPasswordHash).
+   Arrete NTDS : demande confirmation (-Confirm:$false pour s'en passer, -WhatIf pour simuler).
+
  .PARAMETER SourceAccount
    L'objet compte SOURCE deja lu, ex. :
      $src = Get-ADReplAccount -SamAccountName user1 -Server dc-src.old.lab
@@ -139,7 +146,7 @@ function Invoke-OfflineKeyCopy {
    Chemin du ntds.dit du DC cible. Defaut : C:\Windows\NTDS\ntds.dit
    (= on travaille sur la base vivante du DC, service arrete le temps de l'ecriture).
 #>
-    [CmdletBinding()]
+    [CmdletBinding(SupportsShouldProcess, ConfirmImpact='High')]
     param(
         [Parameter(Mandatory)] $SourceAccount,
         [Parameter(Mandatory)] [string] $Sam,
@@ -162,6 +169,12 @@ function Invoke-OfflineKeyCopy {
     if (-not $SourceAccount.NTHash) { throw "L'objet source n'a pas de NTHash (lecture faite sans droits de replication ?)." }
     if (-not $SourceAccount.SupplementalCredentials) { throw "L'objet source n'a pas de SupplementalCredentials." }
 
+    # Comptes integres (RID < 1000 : Administrateur, krbtgt...) : jamais. SID illisible = refus aussi.
+    $getRid = { param($a) try { $v = $a.Sid.Value; [long]$v.Substring($v.LastIndexOf('-') + 1) } catch { 0 } }
+    if ((& $getRid $SourceAccount) -lt 1000) { throw "REFUS : compte source integre (RID < 1000) ou SID illisible." }
+
+    if (-not $PSCmdlet.ShouldProcess("$Sam dans $TargetDatabasePath", "Arreter NTDS, copier les cles source, redemarrer NTDS")) { return }
+
     # Services qui dependent de NTDS et tournent actuellement (KDC, DNS, DFSR, IsmServ...).
     # Stop-Service -Force va les arreter aussi ; il faudra les RELANCER (Start-Service NTDS
     # ne redemarre PAS ce qui depend de NTDS, notamment le KDC indispensable au logon).
@@ -172,6 +185,12 @@ function Invoke-OfflineKeyCopy {
     Stop-Service NTDS -Force -ErrorAction Stop
     try {
         $bk = Get-BootKey -Online
+        # Relecture du compte cible base arretee, juste avant d'ecrire.
+        $tgt = Get-ADDBAccount -SamAccountName $Sam -DatabasePath $TargetDatabasePath -BootKey $bk -ErrorAction Stop
+        if ((& $getRid $tgt) -lt 1000) { throw "REFUS : compte cible integre (RID < 1000) ou SID illisible." }
+        if (-not $tgt.NTHash -or [Convert]::ToBase64String($tgt.NTHash) -cne [Convert]::ToBase64String($SourceAccount.NTHash)) {
+            throw "REFUS : le hash NT de $Sam differe entre la source et la cible. Le mot de passe a change depuis la migration (ou ce n'est pas la meme personne) : la copie remettrait l'ancien."
+        }
         Write-Host "Ecriture des cles source dans $TargetDatabasePath ..." -ForegroundColor Cyan
         Set-ADDBAccountPasswordHash -SamAccountName $Sam `
             -NTHash                  $SourceAccount.NTHash `
@@ -197,18 +216,83 @@ function Invoke-OfflineKeyCopy {
 }
 
 
+function Test-KerberosBind {
+<#
+ .SYNOPSIS
+   Ouvre une session LDAP en Kerberos PUR (AuthType.Kerberos), avec le mot de passe donne.
+   Aucun repli NTLM possible, contrairement a DirectoryEntry / Negotiate : si ca passe,
+   le KDC a accepte le mot de passe. Le TYPE DE CLE utilise se lit ensuite avec
+   Get-KerberosLogonVerdict. Renvoie $true / $false.
+ .PARAMETER Password  Demande (masque) s'il est omis.
+ .PARAMETER Dc        Nom DNS COMPLET du DC (Kerberos ne marche pas avec une adresse IP).
+#>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [string] $Sam,
+        [SecureString] $Password,
+        [string] $Domain = $env:USERDNSDOMAIN,
+        [string] $Dc = "$env:COMPUTERNAME.$env:USERDNSDOMAIN"
+    )
+    Set-StrictMode -Version Latest
+    Add-Type -AssemblyName System.DirectoryServices.Protocols
+    if (-not $Password) { $Password = Read-Host -AsSecureString "Mot de passe de $Sam" }
+    $id   = New-Object System.DirectoryServices.Protocols.LdapDirectoryIdentifier $Dc
+    $cred = New-Object System.Net.NetworkCredential $Sam, $Password, $Domain
+    $ldap = New-Object System.DirectoryServices.Protocols.LdapConnection $id, $cred, ([System.DirectoryServices.Protocols.AuthType]::Kerberos)
+    try {
+        $ldap.Bind()
+        Write-Host "Bind KERBEROS PUR : OK ($Sam -> $Dc)" -ForegroundColor Green
+        $true
+    } catch {
+        Write-Host "Bind KERBEROS PUR : ECHEC ($Sam -> $Dc) : $($_.Exception.GetBaseException().Message)" -ForegroundColor Red
+        $false
+    } finally { $ldap.Dispose() }
+}
+
+
+function ConvertFrom-KerberosEvent {
+<#
+ .SYNOPSIS
+   Lit un evenement 4768 / 4771 par ses champs XML (donc quelle que soit la langue de Windows).
+   4768 est journalise en succes ET en echec : seul Status = 0x0 est un succes.
+   TicketEncryptionType est le chiffrement du TGT, fait avec la cle de krbtgt : il vaut 0x12 meme
+   si le compte n'a pas de cle AES. La cle du COMPTE, c'est PreAuthEncryptionType (champ present
+   depuis les mises a jour de janvier 2025, WS2016 et suivants).
+#>
+    param([Parameter(Mandatory)] [xml] $Xml)
+    $d = @{}
+    foreach ($n in $Xml.Event.EventData.Data) { $d[$n.Name] = $n.InnerText.Trim() }
+    $hex = { param($v) if ($v -match '^0x[0-9A-Fa-f]+$') { [Convert]::ToInt64($v, 16) } else { $null } }
+    [pscustomobject]@{
+        Time         = ([datetime]$Xml.Event.System.TimeCreated.SystemTime).ToLocalTime()
+        Id           = [int]"$(if ($Xml.Event.System.EventID -is [string]) { $Xml.Event.System.EventID } else { $Xml.Event.System.EventID.'#text' })"
+        Sam          = $d['TargetUserName']
+        Status       = & $hex $d['Status']
+        PreAuthEtype = & $hex $d['PreAuthEncryptionType']
+        TicketEtype  = & $hex $d['TicketEncryptionType']
+        Client       = $d['IpAddress']
+    }
+}
+
+
 function Get-KerberosLogonVerdict {
 <#
  .SYNOPSIS
-   Lit le journal Security du DC cible et donne le verdict du dernier essai
-   d'authentification Kerberos du compte : quel type de chiffrement a ete
-   utilise (AES = gagne), ou echec de pre-authentification (= perdu).
+   Lit le journal Security du DC cible et donne le verdict du DERNIER essai
+   d'authentification Kerberos du compte (4768 ou 4771, succes ou echec), et renvoie un objet :
+     AES_PROUVE      TGT delivre, pre-authentification faite avec une cle AES du compte
+     PAS_AES         TGT delivre, mais pre-authentification RC4/DES
+     NON_CONCLUANT   TGT delivre, mais l'evenement ne donne pas le type de la pre-authentification
+     ECHEC           demande refusee (voir Status)
+     AUCUN           aucun evenement pour ce compte dans la fenetre
 
-   Prerequis : "Audit Kerberos Authentication Service" en succes ET echec
-   sur le DC (par defaut actif en succes sur un DC ; active l'echec si besoin).
+   Prerequis : sous-categorie d'audit "Service d'authentification Kerberos" en succes ET
+   en echec. Commande independante de la langue, sur le DC :
+     auditpol /set /subcategory:"{0CCE9242-69AE-11D9-BED3-505054503030}" /success:enable /failure:enable
 
- .PARAMETER Sam        Compte teste (ex. user1).
- .PARAMETER Dc         DC cible (defaut : machine locale).
+ .PARAMETER Sam        Compte teste (ex. user1) : comparaison exacte.
+ .PARAMETER Dc         DC cible (defaut : machine locale). Avec plusieurs DC, l'evenement est
+                       sur celui qui a servi la demande.
  .PARAMETER MinutesBack Fenetre de recherche (defaut 10 min).
 #>
     [CmdletBinding()]
@@ -218,36 +302,50 @@ function Get-KerberosLogonVerdict {
         [int]    $MinutesBack = 10
     )
     Set-StrictMode -Version Latest
-    $start = (Get-Date).AddMinutes(-$MinutesBack)
+    $etypeName  = @{ 1='DES-CRC'; 3='DES-MD5'; 17='AES128'; 18='AES256'; 23='RC4' }
+    $statusName = @{ 0x6='compte inconnu'; 0xC='restriction d ouverture de session'; 0xE='aucun type de chiffrement commun : le compte n a pas de cle utilisable'
+                     0x12='compte desactive, verrouille ou expire'; 0x17='mot de passe expire ou a changer (la cle, elle, a ete acceptee)'
+                     0x18='pre-authentification refusee : mauvais mot de passe, ou cle ne correspondant pas au mot de passe'; 0x25='horloges decalees' }
+    $name = { param($e) if ($null -eq $e) { '?' } elseif ($e -in 1,3,17,18,23) { $etypeName[[int]$e] } else { '0x{0:X}' -f $e } }
 
-    # 4768 = TGT delivre (succes) ; 4771 = echec de pre-authentification Kerberos
-    $succ = @(Get-WinEvent -ComputerName $Dc -FilterHashtable @{LogName='Security';Id=4768;StartTime=$start} -ErrorAction SilentlyContinue |
-              Where-Object { $_.Message -match [regex]::Escape($Sam) })
-    $fail = @(Get-WinEvent -ComputerName $Dc -FilterHashtable @{LogName='Security';Id=4771;StartTime=$start} -ErrorAction SilentlyContinue |
-              Where-Object { $_.Message -match [regex]::Escape($Sam) })
+    $filter = @{ LogName='Security'; Id=4768,4771; StartTime=(Get-Date).AddMinutes(-$MinutesBack) }
+    try { $raw = @(Get-WinEvent -ComputerName $Dc -FilterHashtable $filter -ErrorAction Stop) }
+    catch {
+        # "Aucun evenement" n'est pas une erreur ; acces refuse ou DC injoignable, si.
+        if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') { throw }
+        $raw = @()
+    }
+    $last = $raw | ForEach-Object { ConvertFrom-KerberosEvent -Xml $_.ToXml() } |
+            Where-Object { ($_.Sam -split '@')[0] -ieq $Sam } |
+            Sort-Object Time | Select-Object -Last 1
 
-    $etypeName = @{ '0x1'='DES-CRC'; '0x3'='DES-MD5'; '0x11'='AES128'; '0x12'='AES256'; '0x17'='RC4' }
+    Write-Host "`n=== Verdict Kerberos pour $Sam sur $Dc ===" -ForegroundColor Cyan
+    if (-not $last) {
+        Write-Host "  Aucun evenement 4768/4771 pour ce compte dans les $MinutesBack dernieres minutes." -ForegroundColor DarkYellow
+        Write-Host "  Refais un logon, verifie l'audit Kerberos (succes ET echec), regarde les autres DC, ou elargis -MinutesBack." -ForegroundColor DarkYellow
+        return [pscustomobject]@{ Sam=$Sam; Verdict='AUCUN'; Time=$null; Id=$null; Status=$null; PreAuthEtype=$null; TicketEtype=$null }
+    }
 
-    Write-Host "`n=== Verdict Kerberos pour $Sam ===" -ForegroundColor Cyan
-    if ($succ.Count) {
-        $last = $succ | Sort-Object TimeCreated | Select-Object -Last 1
-        $et = if ($last.Message -match 'Ticket Encryption Type:\s*(0x[0-9A-Fa-f]+)') { $Matches[1].ToLower() } `
-              elseif ($last.Message -match "chiffrement.*?(0x[0-9A-Fa-f]+)") { $Matches[1].ToLower() } else { '?' }
-        $name = if ($etypeName.ContainsKey($et)) { $etypeName[$et] } else { $et }
-        if ($name -in 'AES256','AES128') {
-            Write-Host ("  TGT delivre en {0}  ->  GAGNE : le sel cross-realm est honore, cle AES copiee valide." -f $name) -ForegroundColor Green
-        } else {
-            Write-Host ("  TGT delivre en {0}  ->  attention : ce n'est pas de l'AES (RC4 a servi de repli ?)." -f $name) -ForegroundColor Yellow
+    $pre = & $name $last.PreAuthEtype
+    $verdict = if     ($last.Id -ne 4768 -or $last.Status -ne 0) { 'ECHEC' }
+               elseif ($last.PreAuthEtype -in 17, 18)            { 'AES_PROUVE' }
+               elseif ($last.PreAuthEtype -in 1, 3, 23)            { 'PAS_AES' }
+               else                                              { 'NON_CONCLUANT' }
+
+    Write-Host ("  Dernier essai : {0:s}, evenement {1}, Status 0x{2:X}" -f $last.Time, $last.Id, $last.Status)
+    switch ($verdict) {
+        'AES_PROUVE' { Write-Host "  TGT delivre, pre-authentification en $pre -> la cle AES du compte a servi et correspond au mot de passe." -ForegroundColor Green }
+        'PAS_AES'    { Write-Host "  TGT delivre, mais pre-authentification en $pre -> la cle AES du compte n'a PAS servi." -ForegroundColor Yellow }
+        'NON_CONCLUANT' {
+            Write-Host "  TGT delivre, mais l'evenement ne donne pas le type de la pre-authentification (DC pas a jour ?)." -ForegroundColor Yellow
+            Write-Host "  Le type du TICKET ($(& $name $last.TicketEtype)) vient de la cle de krbtgt : il ne prouve rien sur le compte." -ForegroundColor Yellow
+        }
+        'ECHEC' {
+            $why = if ($last.Status -in @($statusName.Keys)) { $statusName[[int]$last.Status] } else { 'voir RFC 4120 / documentation de l evenement' }
+            Write-Host "  Demande REFUSEE : $why." -ForegroundColor Red
         }
     }
-    elseif ($fail.Count) {
-        Write-Host "  Echec de pre-authentification (4771)  ->  PERDU : le KDC n'a pas honore le sel copie." -ForegroundColor Red
-        Write-Host "  => en realm renomme, la copie de cle ne suffit pas ; repli sur le scenario B (evenement mot de passe)." -ForegroundColor Red
-    }
-    else {
-        Write-Host "  Aucun evenement 4768/4771 trouve pour $Sam dans les $MinutesBack dernieres minutes." -ForegroundColor DarkYellow
-        Write-Host "  Refais un logon, verifie l'audit Kerberos sur le DC, ou elargis -MinutesBack." -ForegroundColor DarkYellow
-    }
+    [pscustomobject]@{ Sam=$Sam; Verdict=$verdict; Time=$last.Time; Id=$last.Id; Status=('0x{0:X}' -f $last.Status); PreAuthEtype=$pre; TicketEtype=(& $name $last.TicketEtype) }
 }
 
-Write-Host "Fonctions chargees : Show-KeyState, Invoke-OfflineKeyCopy, Get-KerberosLogonVerdict" -ForegroundColor Green
+Write-Host "Fonctions chargees : Show-KeyState, Invoke-OfflineKeyCopy, Test-KerberosBind, Get-KerberosLogonVerdict" -ForegroundColor Green

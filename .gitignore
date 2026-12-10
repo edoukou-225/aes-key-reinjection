@@ -18,6 +18,7 @@ SystemState*/
 *.bak
 
 # Sorties des outils (peuvent contenir des listes de comptes)
+*.csv
 reinjection-*.csv
 *errors.txt
 *keystate*.csv

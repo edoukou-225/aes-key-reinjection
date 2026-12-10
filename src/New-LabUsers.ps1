@@ -41,7 +41,7 @@ function New-LabUsers {
     $sec = $Password
     $end = $StartAt + $Count - 1
     $sw  = [System.Diagnostics.Stopwatch]::StartNew()
-    $done = 0; $err = 0
+    $done = 0; $err = 0; $exist = 0
 
     for ($i = $StartAt; $i -le $end; $i++) {
         $sam = '{0}{1:D7}' -f $Prefix, $i
@@ -50,7 +50,8 @@ function New-LabUsers {
                        -PasswordNeverExpires $true -Path $ou -Server $Server -ErrorAction Stop
             $done++
         } catch {
-            if ("$($_.Exception.Message)" -match 'already exists|existe déjà') { $done++ }
+            # Type d'exception plutôt que texte du message : indépendant de la langue de Windows.
+            if ($_.Exception -is [Microsoft.ActiveDirectory.Management.ADIdentityAlreadyExistsException]) { $exist++ }
             else { $err++; if ($err -le 5) { Write-Warning "$sam : $($_.Exception.Message)" } }
         }
         if ($i % 1000 -eq 0) {
@@ -61,7 +62,8 @@ function New-LabUsers {
     $sw.Stop()
     $rate = $done / [math]::Max($sw.Elapsed.TotalSeconds,0.001)
     Write-Host ("Terminé : {0} comptes, {1} erreurs, en {2} (~{3:n0}/s)." -f $done, $err, $sw.Elapsed, $rate) -ForegroundColor Green
-    Write-Host ("Débit observé => estimation pour 500 000 : ~{0:n1} h" -f (500000/$rate/3600)) -ForegroundColor Yellow
+    if ($exist) { Write-Warning "$exist compte(s) existaient déjà : laissés tels quels, leur mot de passe n'a PAS été changé." }
+    if ($done)  { Write-Host ("Débit observé => estimation pour 500 000 : ~{0:n1} h" -f (500000/$rate/3600)) -ForegroundColor Yellow }
 }
 
 Write-Host "Fonction chargée : New-LabUsers -Count <n> [-Prefix u] [-OUName LabUsers] [-Server <domaine>] [-Password <SecureString>]" -ForegroundColor Green
