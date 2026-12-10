@@ -15,11 +15,13 @@ Toute la chaîne a été **rejouée dans un laboratoire isolé**, deux forêts d
 | PowerShell | 5.1 |
 | DSInternals | 7.2 |
 | Hyperviseur | Hyper-V (hôte Windows 11), réseau interne isolé |
-| Date du rejeu | 10 décembre 2026, injecteur **v4** |
+| Date du rejeu | 10 et 11 décembre 2026, injecteur **v4** |
 
-Les VMs s'appellent `OLDDC`, `NEWDC1` et `NEWDC2` ; `NEWDC1` est le DC édité.
+Les VMs s'appellent `OLDDC`, `NEWDC1` et `NEWDC2` ; `NEWDC1` est le DC édité. Pour le §4, un serveur membre de `NEW.LOCAL`, `CLIENT1` (même version de Windows), joue le rôle du poste client.
 
-**Limites de ce rejeu.** ADMT n'a pas été exécuté : l'état « migré » est **simulé** en réécrivant le hash NT seul (`Set-SamAccountPasswordHash`), ce qui efface les clés AES. Aucune autre version de Windows Server n'a été testée lors de ce rejeu.
+> Les images de cette page sont la **mise en image des sorties texte réelles** du labo (couleurs ajoutées, lignes de chemin retirées) ; aucune valeur n'a été modifiée.
+
+**Limites de ce rejeu.** ADMT n'a pas été exécuté : l'état « migré » est **simulé** en réécrivant le hash NT seul (`Set-SamAccountPasswordHash`), ce qui efface les clés AES. Aucune autre version de Windows Server n'a été testée lors de ce rejeu. Le **retour arrière** (snapshot, restauration System State) et le passage à l'échelle n'y ont pas été rejoués.
 
 ## Mise en situation (populations)
 
@@ -54,7 +56,9 @@ Absents de la cible            : 0
 - Une relance en dry-run classe les 500 comptes en **`DejaAES`**.
 - `-BatchSize 100` donne le même résultat.
 
-→ Démontre : les clés et le sel source sont recopiés tels quels, hors ligne. Que le KDC les **accepte** est prouvé au §3.
+![Clés et sel de c0000001 : source, cible avant, cible après](images/3-cles.png)
+
+→ Démontre : les clés et le sel source sont recopiés tels quels, hors ligne. Que le KDC les **accepte** est prouvé aux §3 et §4.
 
 ## 2. Mot de passe changé après la migration : écarté
 
@@ -82,20 +86,35 @@ Réplication sortante de `NEWDC1` bloquée, NTDS arrêté, injection dans la bas
 
 `repadmin /replsummary` après ouverture : 0 échec sur 5, dans les deux sens.
 
-**Connexion de `c0000001`, mot de passe inchangé**, en Kerberos pur (`Test-KerberosBind`, aucun repli NTLM) : acceptée par `NEWDC1`, puis par `NEWDC2`, avec `PreAuthEncryptionType = 0x12` (AES256).
+**Connexion de `c0000001`, mot de passe inchangé**, lancée sur chaque DC lui-même, en Kerberos pur (`Test-KerberosBind`, aucun repli NTLM) : acceptée par `NEWDC1`, puis par `NEWDC2`, avec `PreAuthEncryptionType = 0x12` (AES256).
 
 → Démontre : le KDC de `NEW.LOCAL` annonce bien le sel `OLD.LOCAL` recopié, le mot de passe inchangé dérive la bonne clé, et la réplication native propage le tout.
 
 ## 4. DC qui refuse RC4 : la panne, puis la réparation
 
-Même DC, avant et après la stratégie « Configurer les types de chiffrement autorisés pour Kerberos » limitée à AES (`SupportedEncryptionTypes = 0x7FFFFFF8`) :
+Connexions lancées depuis le serveur membre `CLIENT1`, comptes recréés à neuf. Seul le **DC** reçoit la stratégie « Configurer les types de chiffrement autorisés pour Kerberos » limitée à AES (`SupportedEncryptionTypes = 0x7FFFFFF8`). Le client garde sa configuration par défaut et **annonce toujours RC4** : le refus vient donc bien du DC.
 
-| Témoin | DC par défaut | DC en AES seul |
-|---|---|---|
-| `b0000001`, jamais réinjecté | accepté, pré-authentification en **RC4** (`0x17`) | **refusé** : `4771`, code `0xE` (aucun chiffrement commun) |
-| `c0000001`, réinjecté | accepté en AES256 | **accepté en AES256** (`0x12`) |
+| Compte | DC par défaut, avant | DC en AES seul, **avant** injection | DC en AES seul, **après** injection |
+|---|---|---|---|
+| `c0000001` (C) | accepté en **RC4** (`0x17`) | **refusé**, `0xE` | **accepté en AES256** (`0x12`), mot de passe inchangé |
+| `b0000001` (B) | accepté en **RC4** (`0x17`) | refusé, `0xE` | refusé, `0xE` |
+| `c0000004`, écarté par `-ExcludeSam` | non testé | non testé | refusé, `0xE` |
+| `p0000001`, nouveau mot de passe | non testé | accepté en AES256 | accepté en AES256 |
+| `p0000001`, ancien mot de passe | non testé | non testé | refusé, `0x18` |
 
-→ Démontre : la panne visée est réelle, et un compte réinjecté n'y est plus sujet.
+![Événements 4768 de NEWDC1 pour c0000001 et b0000001](images/1-evenements.png)
+
+**Accès à un partage.** À 00:31:33, `c0000001` ouvre `\\NEWDC1.NEW.LOCAL\SYSVOL` depuis `CLIENT1` : `4768` en `0x12`, ticket de service `4769`, puis ouverture de session `4624` de type 3 en **Kerberos**. Aucun événement NTLM (`4776`) pour ce compte.
+
+**Audit avant / après**, avec `Compare-KerberosKeyState` : `LOST_AES` passe de **500 à 1**. Le compte restant est `c0000004`, écarté exprès. `OLDDC$` est le DC source, normalement absent de la cible.
+
+![Comparaison source / cible avant et après injection](images/4-comparaison.png)
+
+![Journal de l'injection](images/2-journal.png)
+
+→ Démontre : la panne visée est réelle, elle vient du refus de RC4 par le DC, et l'injection la répare sur **le même compte, le même DC et le même mot de passe**.
+
+*À savoir :* le champ `DCSupportedEncryptionTypes` de l'événement 4768 affiche encore `0x1F` (RC4 compris) sur le DC en AES seul. Il ne permet pas de vérifier cette stratégie.
 
 ## 5. Quel champ de l'événement 4768 prouve l'AES
 
@@ -125,6 +144,7 @@ Colonnes du journal : `Sam, Scenario, Action, SourceHasAES, CiblePwdLastSet`. **
 - `Invoke-OfflineKeyCopy` sur `p0000001` (hash différent) : refus, NTDS et ses services dépendants redémarrés.
 - `Invoke-OfflineKeyCopy` sur `krbtgt` : refus, sans arrêt de NTDS.
 - `Invoke-OfflineKeyCopy -WhatIf` : rien n'est écrit.
+- `-ExcludeSam c0000004` : le compte est classé `Exclu` et reste sans clé AES.
 
 ## 8. Deux effets à connaître avant la production
 

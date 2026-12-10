@@ -26,7 +26,7 @@ A tool like ADMT only carries the NT hash; AES keys aren't copied. Once the doma
 
 ## Tested on
 
-Windows Server **2022** (build 20348.5870), DSInternals 7.2, PowerShell 5.1, two forests and a cycle with two target DCs. Detailed results and limits: [`docs/PROOFS.en.md`](docs/PROOFS.en.md). Other Windows Server versions were not tested in this replay.
+Windows Server **2022** (build 20348.5870), DSInternals 7.2, PowerShell 5.1, two forests, a cycle with two target DCs and a logon from a member machine. Detailed results and limits: [`docs/PROOFS.en.md`](docs/PROOFS.en.md). Other Windows Server versions were not tested in this replay.
 
 ## Prerequisites
 

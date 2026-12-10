@@ -26,7 +26,7 @@ Un outil comme ADMT ne transporte que le hash NT ; les clés AES ne sont pas cop
 
 ## Testé sur
 
-Windows Server **2022** (build 20348.5870), DSInternals 7.2, PowerShell 5.1, deux forêts et un cycle à deux DC cibles. Résultats détaillés et limites : [`docs/PROOFS.md`](docs/PROOFS.md). Les autres versions de Windows Server n'ont pas été testées lors de ce rejeu.
+Windows Server **2022** (build 20348.5870), DSInternals 7.2, PowerShell 5.1, deux forêts, un cycle à deux DC cibles et une connexion depuis un poste membre. Résultats détaillés et limites : [`docs/PROOFS.md`](docs/PROOFS.md). Les autres versions de Windows Server n'ont pas été testées lors de ce rejeu.
 
 ## Prérequis
 

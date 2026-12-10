@@ -25,7 +25,7 @@
 
 ## 1. Le problème
 
-Lors d'une migration AD (ADMT/PES, ou toute synchronisation ne transportant que le hash NT), seul le **hash NT** (clé RC4, etype 23) est transféré. Les **clés Kerberos AES** (etypes 17/18) ne sont **pas** copiées. Tant que les contrôleurs de domaine acceptent RC4, ces comptes fonctionnent encore. Dès qu'ils le **refusent** (stratégie « Configurer les types de chiffrement autorisés pour Kerberos » limitée à AES), ces comptes ne s'authentifient plus en Kerberos : en labo, `4771` avec le code `0xE`, aucun chiffrement commun. Les comptes **créés nativement** dans la cible n'ont pas le problème (AES généré à la création).
+Lors d'une migration AD (ADMT/PES, ou toute synchronisation ne transportant que le hash NT), seul le **hash NT** (clé RC4, etype 23) est transféré. Les **clés Kerberos AES** (etypes 17/18) ne sont **pas** copiées. Tant que les contrôleurs de domaine acceptent RC4, ces comptes fonctionnent encore. Dès qu'ils le **refusent** (stratégie « Configurer les types de chiffrement autorisés pour Kerberos » limitée à AES), ces comptes ne s'authentifient plus en Kerberos : en labo, demande refusée avec le code `0xE`, aucun chiffrement commun. Les comptes **créés nativement** dans la cible n'ont pas le problème (AES généré à la création).
 
 ## 2. Ce qui est cryptographiquement impossible
 
@@ -73,9 +73,9 @@ Une clé AES est **salée** : `sel = REALM (nom DNS en MAJUSCULES) + nom du prin
 1. Source `c0000001` : `AES256 + AES128` présents, sel `OLD.LOCALc0000001`.
 2. Cible `c0000001` ramené à l'état « migré ADMT » (hash NT seul, AES effacé via `Set-SamAccountPasswordHash`) → **`RC4_ONLY`**.
 3. Injection hors ligne des clés source (NT + `supplementalCredentials`) dans la base cible → **`AES_OK`**, sel conservé `OLD.LOCAL…` (et non `NEW.LOCAL…`).
-4. Connexion en **Kerberos pur** (`Test-KerberosBind`), mot de passe **inchangé** → **réussie**, sur les deux DC, y compris sur un DC qui **refuse RC4**.
+4. Connexion en **Kerberos pur** (`Test-KerberosBind`), mot de passe **inchangé** → **réussie**, sur les deux DC, puis **depuis un poste membre** vers un DC qui **refuse RC4**, partage SMB compris.
 
-**Preuves :** événement `4768`, code `0x0`, **`PreAuthEncryptionType = 0x12`** (AES256). Contre-épreuve sur le DC en AES seul : un compte jamais réinjecté est refusé (`0xE`), le compte réinjecté passe. Le champ `TicketEncryptionType` et la clé de session, eux, ne prouvent rien : voir §9.5.
+**Preuves :** événement `4768`, code `0x0`, **`PreAuthEncryptionType = 0x12`** (AES256). Sur le DC en AES seul, le **même compte** est refusé avant l'injection (`0xE`) et accepté après ; un compte jamais réinjecté reste refusé. Le champ `TicketEncryptionType` et la clé de session, eux, ne prouvent rien : voir §9.5.
 
 **Conclusion :** le KDC cible (realm renommé) **annonce le sel source copié**. La réinjection cross-realm fonctionne, sans reset, transparente pour l'utilisateur.
 
@@ -114,7 +114,7 @@ Classement automatique, visible dès le **dry-run** et dans le journal :
 - **RAM = le vrai facteur limitant.** La passe 1 garde en mémoire les `supplementalCredentials` des comptes C : **~13 Ko/compte** ⇒ **~7 Go de pic à 500k sans batch** (rédhibitoire sur un DC 8 Go). *Leçon de méthode : extrapoler sur des points de **même forme** — une extrapolation à 2 points éloignés sous-estimait la pente d'un facteur ~1,6.*
 - **Correctif `-BatchSize` : flush par lots pendant la passe 1 → RAM plafonnée.** Mesuré à 100k, `-BatchSize 50000` : pic **~0,9 Go** (vs ~1,5) pour un **temps identique**. À 500k ⇒ **~1 Go**, sûr sur tout DC ; surcoût temps négligeable (quelques ouvertures cible de plus, amorties devant lecture+écriture). **Recommandation : toujours `-BatchSize` (≈50k) à l'échelle.** C'est ce qui rend l'outil **portable** sur des serveurs à mémoire modeste.
 
-> **Note d'honnêteté :** ces ~3 h sont le coût incompressible d'écrire des centaines de milliers de blobs de secrets via DSInternals, pour une opération **unique** (une migration, pas un traitement récurrent). C'est à comparer non pas à « instantané », mais aux alternatives : ADMT ne résout pas l'AES, et un reset de masse touche **tous** les utilisateurs. 3 h hors ligne, transparent, sans impact utilisateur, reste la meilleure option.
+> **Note d'honnêteté :** ces ~3 h sont le coût incompressible d'écrire des centaines de milliers de blobs de secrets via DSInternals, pour une opération **unique** (une migration, pas un traitement récurrent). C'est à comparer non pas à « instantané », mais aux alternatives : ADMT ne résout pas l'AES, et un reset de masse touche **tous** les utilisateurs. Les effets de bord du §5 (âge et historique des mots de passe) sont à mettre dans la balance.
 
 ## 9. Rendre les clés effectives en production (le point dur)
 
@@ -122,10 +122,10 @@ L'outil écrit dans une **copie hors ligne** (ou la base vivante d'un DC, NTDS a
 
 ### 9.1 Procédure
 1. **Sauvegardes testées.** DC protégé par sauvegarde **application-aware** (Veeam…) ou, à défaut, **Windows Server Backup (System State)** vers un **partage T0** (`\\T0-BACKUP\SystemState`, cf. Annexe A) : restauration supportée, qui **évite le USN rollback** (nouvel invocationID au boot). Vérifier **VM-GenerationID** sur un DC qu'on reverterait par snapshot.
-2. Éditer le DC **qu'on peut reverter**, de préférence **non-PDC** (ici `DC1` est snapshotable ; `DC2`, sans snapshot ni VM-GenerationID, est protégé par le blocage de réplication + une sauvegarde WSB).
+2. Éditer le DC **qu'on peut reverter**, de préférence **non-PDC**. Les autres DC sont protégés par le blocage de la réplication, et par leur propre sauvegarde.
 3. **Geler les changements de mot de passe** (prévenir le support, suspendre les synchronisations), noter l'heure `$t0 = Get-Date`, puis synchroniser le DC : `repadmin /syncall <DC> /Ade`. Ensuite `repadmin /options <DC> +DISABLE_OUTBOUND_REPL` → le DC **ne pousse plus** ses changements. ⚠️ Flag posé, ce DC **ne se lit plus** via `Get-ADReplAccount` → vérifier en **offline (IFM)** ou **LDAP**.
-4. **Snapshot, NTDS arrêté, SANS mémoire** (retour à froid → VM-GenerationID fiable).
-5. `Stop-Service NTDS -Force` → dry-run, lecture du bilan → `Invoke-AesKeyReinjection -Execute` (`-BatchSize 50000` à l'échelle) → `Start-Service NTDS` **+ redémarrer les dépendants** (KDC, DNS, DFSR…).
+4. `Stop-Service NTDS -Force`, puis **snapshot SANS mémoire** (retour à froid → VM-GenerationID fiable).
+5. NTDS toujours arrêté : dry-run, lecture du bilan → `Invoke-AesKeyReinjection -Execute` (`-BatchSize 50000` à l'échelle) → `Start-Service NTDS` **+ redémarrer les dépendants** (KDC, DNS, DFSR…).
 6. **Valider l'AES en local** (`Test-KerberosBind` puis `Get-KerberosLogonVerdict` = `AES_PROUVE`, `Show-KeyState` offline).
    - ❌ cassé → **revert snapshot** : les autres DC n'ont rien reçu.
    - ✅ ok → contrôler les autres DC **avant** d'ouvrir (encadré ci-dessous), puis étape 7.
@@ -142,7 +142,7 @@ L'outil écrit dans une **copie hors ligne** (ou la base vivante d'un DC, NTDS a
 > Si un compte **aussi écrit par l'injection** apparaît : revenir au snapshot et recommencer avec `-ExcludeSam <compte>`, ou prévoir une réinitialisation de son mot de passe après l'ouverture.
 
 ### 9.2 Les trois couches de rollback
-- **Snapshot** (revert **avant** propagation) — d'où l'étape 3. *(Annule l'édition.)*
+- **Snapshot** (revert **avant** propagation) — d'où l'étape 4. *(Annule l'édition.)*
 - **Restauration** (Veeam / System State) — filet **catastrophe** si la base ne démarre plus. Pas un « annuler ».
 - **Récupération en avant** — on ne modifie que des **attributs secrets** (aucun objet détruit) : ré-injecter les bonnes clés ou reset les comptes touchés.
 
