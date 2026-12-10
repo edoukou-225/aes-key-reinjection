@@ -1,4 +1,4 @@
-<#
+﻿<#
   Nettoyage du labo Hyper-V -- cote HOTE Windows, en ADMINISTRATEUR.
   Supprime les VMs du labo, leurs disques (y compris les .avhdx de checkpoints)
   et leurs dossiers, pour pouvoir relancer 00-Create-HyperV-Lab.ps1 sur une base propre.
@@ -28,11 +28,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $IntSw = 'adlab'
 
-# Disque + toute sa chaine de parents (checkpoint .avhdx -> ... -> .vhdx de base).
+# Disque + chaine de ses checkpoints : .avhdx -> ... -> .vhdx de la VM, et on S'ARRETE la.
+# Si ce .vhdx est lui-meme un disque de differenciation, son parent est une image de base,
+# peut-etre partagee avec d'autres VMs : elle n'est jamais supprimee.
 function Get-VhdChain {
     param([string] $Path)
     while ($Path) {
         $Path
+        if ($Path -notmatch '\.avhdx?$') { break }
         try { $Path = (Get-VHD -Path $Path).ParentPath } catch { $Path = $null }
     }
 }
@@ -53,6 +56,10 @@ foreach ($name in $VMs) {
 
     Write-Host "  $name ($($vm.State), $(@(Get-VMSnapshot -VMName $name).Count) checkpoint(s))" -ForegroundColor White
     $disks | ForEach-Object { Write-Host "    disque  : $_" }
+    $disks | Where-Object { $_ -notmatch '\.avhdx?$' } | ForEach-Object {
+        $parent = $null; try { $parent = (Get-VHD -Path $_).ParentPath } catch { }
+        if ($parent) { Write-Host "    image de base CONSERVEE : $parent" -ForegroundColor DarkGray }
+    }
     $dirs  | ForEach-Object { Write-Host "    dossier : $_" }
     if (-not $Execute) { continue }
 

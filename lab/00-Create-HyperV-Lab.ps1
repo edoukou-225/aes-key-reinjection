@@ -71,7 +71,7 @@ if (Get-VMSwitch -Name 'Default Switch' -ErrorAction SilentlyContinue) {
     }
 }
 
-# 3) Les VMs (Generation 2 / UEFI, Secure Boot OFF pour un eval sans tracas)
+# 3) Les VMs (Generation 2 / UEFI, demarrage securise actif : l'ISO Windows Server est signe)
 New-Item $VMDir -ItemType Directory -Force | Out-Null
 foreach ($vm in $VMs) {
     if (Get-VM -Name $vm -ErrorAction SilentlyContinue) {
@@ -80,7 +80,7 @@ foreach ($vm in $VMs) {
     }
     $vhd = Join-Path $VMDir "$vm.vhdx"
     New-VM -Name $vm -MemoryStartupBytes $RAM -Generation 2 -NewVHDPath $vhd -NewVHDSizeBytes $Disk -SwitchName $IntSw -Path $VMDir | Out-Null
-    Set-VM -Name $vm -ProcessorCount 2 -AutomaticCheckpointsEnabled $false -CheckpointType Standard
+    Set-VM -Name $vm -ProcessorCount 2 -AutomaticCheckpointsEnabled $false -CheckpointType Standard -StaticMemory   # pas de memoire dynamique sur un DC
     if (Get-VMSwitch -Name $ExtSw -ErrorAction SilentlyContinue) {
         Add-VMNetworkAdapter -VMName $vm -SwitchName $ExtSw        # 2e carte = Internet
     }
@@ -91,7 +91,7 @@ foreach ($vm in $VMs) {
     else      { Add-VMDvdDrive -VMName $vm -Path $ISO }
     $dvd = Get-VMDvdDrive -VMName $vm | Select-Object -First 1
     if (-not $dvd -or $dvd.Path -ne $ISO) { throw "ISO non montee sur $vm." }
-    Set-VMFirmware -VMName $vm -EnableSecureBoot Off -FirstBootDevice $dvd
+    Set-VMFirmware -VMName $vm -EnableSecureBoot On -SecureBootTemplate MicrosoftWindows -FirstBootDevice $dvd
     # Active "Guest Service Interface" (Copy-VMFile) par GUID -> independant de la langue de Windows. Non bloquant.
     try { Get-VMIntegrationService -VMName $vm | Where-Object Id -like '*6C09BB55-D683-4DA0-8931-C9BF705F6480*' | Enable-VMIntegrationService }
     catch { Write-Warning "Guest Service Interface non active (non bloquant) : $($_.Exception.Message)" }
@@ -101,6 +101,6 @@ foreach ($vm in $VMs) {
 Write-Host "`nDemarrer :  vmconnect localhost OLDDC  puis cliquer 'Demarrer'   (idem NEWDC1)" -ForegroundColor Cyan
 Write-Host "  /!\ Au demarrage, 'Press any key to boot from CD or DVD' : appuie VITE sur une touche," -ForegroundColor Yellow
 Write-Host "      sinon la VM passe au reseau (PXE). Dans ce cas : Action > Reinitialiser, et rappuie." -ForegroundColor Yellow
-Write-Host "Installe Windows Server (Desktop Experience), puis suis lab\README.md : scripts 01 -> 03." -ForegroundColor Cyan
+Write-Host "Installe Windows Server (Desktop Experience), puis suis lab\README.md (IP fixes, DSInternals, scripts 01 -> 04)." -ForegroundColor Cyan
 Write-Host "Transfert du depot sans Internet, au besoin :" -ForegroundColor DarkCyan
 Write-Host "  Copy-VMFile OLDDC -SourcePath <chemin>\aes-key-reinjection.zip -DestinationPath C:\lab\ -CreateFullPath -FileSource Host" -ForegroundColor DarkGray

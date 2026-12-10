@@ -17,7 +17,7 @@ Fallback reference if the `00-Create-*` scripts get stuck. Same settings as the 
 3. At the *Installation Options* step: **Install an operating system from a bootable image file** → select the **`.iso` file** (not the folder).
 4. **VM settings**:
    - *Processor*: 2.
-   - *Security*: uncheck **Enable Secure Boot** (or keep the "Microsoft Windows" template).
+   - *Security*: keep **Enable Secure Boot**, "Microsoft Windows" template (the Windows Server ISO is signed).
    - *Firmware*: move the **DVD Drive** to the **top** of the boot order.
    - *Add Hardware* → **Network Adapter** → `Default Switch` (Internet).
 5. Start it, then **press a key immediately** at "Press any key to boot from CD or DVD" (otherwise: *Action → Reset*).

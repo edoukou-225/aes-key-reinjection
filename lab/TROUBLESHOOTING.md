@@ -17,7 +17,7 @@ Référence de secours si les scripts `00-Create-*` coincent. Mêmes réglages q
 3. À l'étape *Options d'installation* : **Installer un système d'exploitation à partir d'un fichier image de démarrage** → sélectionner le **fichier `.iso`** (pas le dossier).
 4. **Paramètres de la VM** :
    - *Processeur* : 2.
-   - *Sécurité* : décocher **Activer le démarrage sécurisé** (ou garder le modèle « Microsoft Windows »).
+   - *Sécurité* : garder **Activer le démarrage sécurisé**, modèle « Microsoft Windows » (l'ISO Windows Server est signé).
    - *Microprogramme* : monter le **Lecteur DVD** en **premier** dans l'ordre de démarrage.
    - *Ajouter un matériel* → **Carte réseau** → `Default Switch` (Internet).
 5. Démarrer, puis **appuyer tout de suite sur une touche** au message « Press any key to boot from CD or DVD » (sinon : *Action → Réinitialiser*).

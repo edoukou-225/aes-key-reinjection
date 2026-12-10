@@ -26,8 +26,11 @@ if ($Password.Length -eq 0) { throw 'Mot de passe vide : relance et saisis un mo
 . "$PSScriptRoot\..\src\New-LabUsers.ps1"
 . "$PSScriptRoot\..\src\Test-KerberosAesCrossRealm.ps1"
 
+# Tout se fait sur CE DC : par le nom du domaine, une commande pourrait viser l'autre DC et lire un état pas encore répliqué.
+$dc = $env:COMPUTERNAME
+
 # 1) Peupler le domaine LOCAL (clés AES générées car DFL >= 2008).
-New-LabUsers -Count $Count -Prefix $Prefix -Password $Password   # -Server par défaut = domaine local
+New-LabUsers -Count $Count -Prefix $Prefix -Password $Password -Server $dc
 
 if ($Role -eq 'Target') {
     # 2) Simuler l'état « migré ADMT » : on remet le hash NT SEUL, ce qui EFFACE l'AES
@@ -35,11 +38,11 @@ if ($Role -eq 'Target') {
     #    NB : vérifie les paramètres de Set-SamAccountPasswordHash sur ta version de DSInternals
     #    (Get-Help Set-SamAccountPasswordHash) ; c'est la commande qui a servi à créer cet état.
     $ntHex = ConvertTo-NTHash $Password
-    $nb    = (Get-ADDomain).NetBIOSName
-    $ou    = "OU=LabUsers,$((Get-ADDomain).DistinguishedName)"
+    $nb    = (Get-ADDomain -Server $dc).NetBIOSName
+    $ou    = "OU=LabUsers,$((Get-ADDomain -Server $dc).DistinguishedName)"
     Write-Host "Création de l'état RC4_ONLY sur les comptes cible..." -ForegroundColor Cyan
-    Get-ADUser -Filter * -SearchBase $ou | ForEach-Object {
-        Set-SamAccountPasswordHash -SamAccountName $_.SamAccountName -Domain $nb -NTHash $ntHex
+    Get-ADUser -Filter * -SearchBase $ou -Server $dc | ForEach-Object {
+        Set-SamAccountPasswordHash -SamAccountName $_.SamAccountName -Domain $nb -NTHash $ntHex -Server $dc
     }
     Write-Host "Fait. Les comptes cible doivent afficher RC4_ONLY." -ForegroundColor Yellow
 }
@@ -47,6 +50,6 @@ if ($Role -eq 'Target') {
 # 3) Contrôle témoin sur le premier compte.
 $witness = '{0}{1:D7}' -f $Prefix, 1
 Write-Host "`nTémoin ($witness) :" -ForegroundColor Cyan
-Show-KeyState -Sam $witness
+Show-KeyState -Sam $witness -Server $dc
 #   Source attendu : AES_OK, sel OLD.LOCAL$witness
 #   Cible  attendu : RC4_ONLY
