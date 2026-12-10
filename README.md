@@ -8,7 +8,7 @@ Redonne leurs **clés Kerberos AES** aux comptes qui n'ont plus que leur hash NT
 
 ## Pourquoi
 
-Un outil comme ADMT ne transporte que le hash NT ; les clés AES ne sont pas copiées. Dans un domaine durci AES-only (`msDS-SupportedEncryptionTypes = 0x18`), les comptes concernés ne peuvent plus s'authentifier en Kerberos. Mais **les clés AES existent déjà dans la base source** (générées à chaque changement de mot de passe depuis le niveau fonctionnel 2008) — il suffit de les **réinjecter hors ligne, sel d'origine préservé**. On ne « convertit » pas un hash NT en AES (impossible) : on recopie des clés qui existent déjà.
+Un outil comme ADMT ne transporte que le hash NT ; les clés AES ne sont pas copiées. Dès que les contrôleurs de domaine refusent RC4, les comptes concernés ne peuvent plus s'authentifier en Kerberos. Mais **les clés AES existent déjà dans la base source** (générées à chaque changement de mot de passe depuis le niveau fonctionnel 2008) — il suffit de les **réinjecter hors ligne, sel d'origine préservé**. On ne « convertit » pas un hash NT en AES (impossible) : on recopie des clés qui existent déjà.
 
 → **Méthode complète : [`docs/METHOD.md`](docs/METHOD.md)** — le « pourquoi » cryptographique, le point du renommage/sel, la mise en production (édition d'un DC + réplication), le rollback, la sécurité.
 
@@ -16,12 +16,17 @@ Un outil comme ADMT ne transporte que le hash NT ; les clés AES ne sont pas cop
 
 | Chemin | Rôle |
 |---|---|
-| `src/Invoke-AesKeyReinjection.ps1` | Injecteur de masse (dry-run par défaut, `-BatchSize`, exclusion RID<1000, garde-fou anti-base-vivante). |
+| `src/Invoke-AesKeyReinjection.ps1` | Injecteur de masse (dry-run par défaut, `-BatchSize`, exclusion RID<1000, garde-fou anti-base-vivante). N'écrit que si le mot de passe n'a **pas changé** depuis la migration. |
 | `src/Measure-KerberosKeyState.ps1` | Audit : qui a besoin d'AES — **population C** (récupérable) vs **B** (irréductible). |
 | `src/Test-KerberosAesCrossRealm.ps1` | Preuve sur 1 compte + verdict de logon Kerberos. |
 | `src/New-LabUsers.ps1` | Peuplement de laboratoire (`-StartAt` pour paralléliser). |
 | `docs/` | Méthode détaillée, preuves de labo (`PROOFS.md`) + annexes pratiques. |
+| `tests/` | Tests de logique, sans Active Directory. |
 | `lab/` | Laboratoire de rejeu : création des VMs (Hyper-V / VirtualBox), forêts `OLD.LOCAL` / `NEW.LOCAL`, scénario de test — voir [`lab/README.md`](lab/README.md). |
+
+## Testé sur
+
+Windows Server **2022** (build 20348.5870), DSInternals 7.2, PowerShell 5.1, deux forêts et un cycle à deux DC cibles. Résultats détaillés et limites : [`docs/PROOFS.md`](docs/PROOFS.md). Les autres versions de Windows Server n'ont pas été testées lors de ce rejeu.
 
 ## Prérequis
 
@@ -39,7 +44,7 @@ Import-Module DSInternals
 $bkSrc = Get-BootKey -SystemHiveFilePath '<IFM_SRC>\registry\SYSTEM'
 $bkTgt = Get-BootKey -SystemHiveFilePath '<COPIE_CIBLE>\registry\SYSTEM'
 
-# 1) DRY-RUN : classe les comptes (C récupérables / B irréductibles), n'écrit RIEN
+# 1) DRY-RUN : classe les comptes (récupérables / sans AES source / mot de passe changé), n'écrit RIEN
 Invoke-AesKeyReinjection -SourceDatabasePath '<IFM_SRC>\Active Directory\ntds.dit' -SourceBootKey $bkSrc `
                          -TargetDatabasePath '<COPIE_CIBLE>\Active Directory\ntds.dit' -TargetBootKey $bkTgt
 

@@ -4,7 +4,7 @@
 
 > **Public / anonymized version.** Method and tooling to give back **AES** Kerberos keys to accounts that, after a migration, are left with only their NT hash (RC4) — **without resetting passwords or involving users**, even when the domain is **renamed**. Validated in a lab; **not supported by Microsoft** (see warnings).
 
-> ✅ **Fully reproduced** in a neutral `OLD.LOCAL` / `NEW.LOCAL` lab (from the single-account proof to the 2-DC cycle with populations C and B) — see [`PROOFS.en.md`](PROOFS.en.md) and [`../lab/README.en.md`](../lab/README.en.md).
+> ✅ **Fully reproduced** in a neutral `OLD.LOCAL` / `NEW.LOCAL` lab (from the single-account proof to the 2-DC cycle, on Windows Server 2022) — see [`PROOFS.en.md`](PROOFS.en.md) and [`../lab/README.en.md`](../lab/README.en.md).
 
 > ⚠️ **Read first.** This method edits the `ntds.dit` database offline and handles domain secrets. It is **unsupported by Microsoft**, **high-risk**, and meant for experienced AD administrators, in a **maintenance window**, backed by **tested backups** and a security review (PASSI audit or equivalent). Any copy of `ntds.dit` / `SYSTEM` hive / IFM = **all of the domain's secrets** → mandatory **Tier-0** handling. Test in an isolated lab first.
 
@@ -25,7 +25,7 @@
 
 ## 1. The problem
 
-During an AD migration (ADMT/PES, or any sync that only carries the NT hash), only the **NT hash** (RC4 key, etype 23) is transferred. The **AES Kerberos keys** (etypes 17/18) are **not** copied. In a hardened target domain (`msDS-SupportedEncryptionTypes = 0x18`, RC4 disabled), those accounts fail Kerberos negotiation: logon, SMB access, etc. Accounts **created natively** in the target don't have the issue (AES generated at creation).
+During an AD migration (ADMT/PES, or any sync that only carries the NT hash), only the **NT hash** (RC4 key, etype 23) is transferred. The **AES Kerberos keys** (etypes 17/18) are **not** copied. As long as the domain controllers accept RC4, those accounts still work. Once the DCs **refuse** it ("Configure encryption types allowed for Kerberos" policy limited to AES), those accounts can no longer authenticate with Kerberos: in the lab, `4771` with code `0xE`, no common encryption type. Accounts **created natively** in the target don't have the issue (AES generated at creation).
 
 ## 2. What is cryptographically impossible
 
@@ -42,9 +42,10 @@ The cleartext and the salt, both required to compute AES, are **not contained** 
 
 At every password set/change at functional level **≥ 2008**, the DC generates **all** supported keys **at once**: NT hash (RC4) **and** AES128/256 keys, side by side in `supplementalCredentials`. So for any account whose password changed after the DFL 2008 move (≈ 2010-2013 for most estates), **the AES keys already exist in the source NTDS** — ADMT simply didn't copy them. We can re-extract and reinject them.
 
-**Two populations follow, and the tool separates them automatically:**
+**Three populations follow, and the tool separates them automatically:**
 - **Population C — recoverable (`C_Reinject`)**: accounts whose AES keys **exist in the source**. We reinject them → AES restored **without reset**. This is the **vast majority** of active users.
 - **Population B — irreducible (`B_PasswordEvent`)**: accounts with **no AES even in the source** (dormant, password never changed in > 12-15 years). No key to copy → only a **password event** (sync / change / reset) fixes them. We **measure it beforehand**, to know what will remain to handle otherwise.
+- **Population P — password changed since the migration (`MdpDifferent`)**: the source only holds the **old** password. Reinjecting it would **bring it back** and lock the user out. The tool **never** writes it. If the change happened in the target, the AES keys were generated there anyway.
 
 ## 4. The salt, and the domain rename
 
@@ -54,40 +55,58 @@ An AES key is **salted**: `salt = REALM (DNS name in UPPERCASE) + principal name
 
 **Primitive:** `Set-ADDBAccountPasswordHash -NTHash <src> -SupplementalCredentials <src>` (DSInternals) writes, into an **offline** `ntds.dit`, both the NT hash **and** the full `supplementalCredentials` structure (AES keys + salt). Since the cmdlet has no cleartext, it recomputes nothing: it rewrites the key bytes and the salt **as-is** (re-encapsulated under the target boot key). The **original salt is therefore preserved**. The DSInternals documentation states that the cmdlet "also enables cross-database / cross-forest password migration without the requirement of a domain trust being in place."
 
+**Identical-hash rule.** The injector writes an account only if its NT hash is **the same** in the source and in the target. Same hash = same password: only the AES keys are added. Different hash = changed password, or a **namesake** (two people with the same `sAMAccountName`): the account is skipped. Hashes are compared in memory, never displayed or logged.
+
+**Side effects, unavoidable with this cmdlet**, on every written account:
+- `pwdLastSet` becomes the injection date: the **password age restarts from zero**, and a pending "must change password at next logon" is lifted. The previous value is kept in the log (`CiblePwdLastSet`, empty = change was required).
+- the **password history** is reduced to the current password.
+
 ## 6. Lab validation
 
 ### 6.1 Test bench
 - **Source:** domain `OLD.LOCAL` (realm `OLD.LOCAL`).
-- **Target:** domain `NEW.LOCAL` (realm `NEW.LOCAL`) — **different name = genuine cross-realm test**. Two DCs: `DC1` (PDC/FSMO, site A) and `DC2` (site B).
+- **Target:** domain `NEW.LOCAL` (realm `NEW.LOCAL`) — **different name = genuine cross-realm test**. Two DCs: `DC1` (PDC/FSMO) and `DC2`.
+- **Versions:** Windows Server 2022 (build 20348.5870), DSInternals 7.2. Details in [`PROOFS.en.md`](PROOFS.en.md).
 - Databases read **offline** via IFM copy (`ntdsutil "activate instance ntds" "ifm" "create full <folder>"`), DSInternals module.
 
 ### 6.2 Primitive — 1 account, cross-realm
-1. Source `u0000001`: `AES256 + AES128` present, salt `OLD.LOCALu0000001`.
-2. Target `u0000001` brought to the "ADMT-migrated" state (NT hash only, AES wiped via `Set-SamAccountPasswordHash`) → **`RC4_ONLY`**.
+1. Source `c0000001`: `AES256 + AES128` present, salt `OLD.LOCALc0000001`.
+2. Target `c0000001` brought to the "ADMT-migrated" state (NT hash only, AES wiped via `Set-SamAccountPasswordHash`) → **`RC4_ONLY`**.
 3. Offline injection of the source keys (NT + `supplementalCredentials`) into the target DB → **`AES_OK`**, salt kept as `OLD.LOCAL…` (not `NEW.LOCAL…`).
-4. Account forced to **AES-only** (`msDS-SupportedEncryptionTypes = 0x18`), password **unchanged**.
-5. Logon from a `NEW.LOCAL` member workstation → **success**.
+4. **Pure Kerberos** logon (`Test-KerberosBind`), password **unchanged** → **success**, on both DCs, including on a DC that **refuses RC4**.
 
-**Evidence:** `klist` → TGT `initial` + `pre_authent`, **AES-256 session key**. DC events: `4768` with **etype `0x12` (AES256)**, code `0x0`; **no `4771`** (preauth failure), **no `4776`** (NTLM). The account in `0x18` with no RC4 fallback rules out any NTLM false positive.
+**Evidence:** event `4768`, code `0x0`, **`PreAuthEncryptionType = 0x12`** (AES256). Counter-test on the AES-only DC: an account that was never reinjected is refused (`0xE`), the reinjected one gets in. The `TicketEncryptionType` field and the session key prove nothing: see §9.5.
 
 **Conclusion:** the target KDC (renamed realm) **advertises the copied source salt**. Cross-realm reinjection works, without reset, transparent to the user.
 
 ### 6.3 Bulk & full cycle
-- **Progressive ramp-up** (up to 10,000 lab accounts matched by `sAMAccountName`): **0 errors**, sampled `AES_OK` + source salt.
+- **Progressive ramp-up** (up to 10,000 lab accounts matched by `sAMAccountName`, versions before v4): **0 errors**, sampled `AES_OK` + source salt.
 - **Full real cycle across 2 DCs**: injection of the whole scope into `DC1`'s **live database** (NTDS stopped), local validation, then **opening replication** toward `DC2` → **both DCs serve AES** with the reinjected key. This is exactly what ADMT does not do.
 
-Automatic classification (dry-run): `C_Reinject` (see §3), `B_PasswordEvent` (see §3), `SelfHealing` (machines), `Exclus` (built-in accounts RID<1000: `krbtgt`, `Administrator`, `Guest`…), `AbsentCible` (no match in target).
+Automatic classification, visible from the **dry-run** and in the log:
+
+| Scenario | Meaning | Written? |
+|---|---|---|
+| `C_Reinject` | AES in the source, same NT hash, no AES in the target | **yes** |
+| `MdpDifferent` | different NT hash: changed password, or a namesake | no |
+| `DejaAES` | same NT hash, the target already has its AES keys | no |
+| `B_PasswordEvent` | no AES in the source | no |
+| `SelfHealing` | computer account, gMSA, trust | no |
+| `Exclu` | built-in account (RID < 1000, on the source **or** target side), `-ExcludeSam` | no |
+| `AbsentCible` | no account with that name in the target | no |
 
 ## 7. Tooling (PowerShell module)
 
 | Script | Role |
 |---|---|
 | `Measure-KerberosKeyState.ps1` | **Generic** audit: per-account real key state (AES/RC4/salt), **streamed** to CSV + summary (scales). `Compare-KerberosKeyState`: source/target diff (`LOST_AES`, `SOURCE_NO_AES`, `SaltChanged`). |
-| `Test-KerberosAesCrossRealm.ps1` | `Show-KeyState` (single-account measure), `Invoke-OfflineKeyCopy` (single-account injection on a live DB: stop/restart NTDS **+ dependents incl. the KDC**), `Get-KerberosLogonVerdict` (**reads** 4768/4771). |
-| `Invoke-AesKeyReinjection.ps1` | **Bulk injector, two passes**: (1) read source + classify + collect C accounts; (2) **pipeline write** (target DB opened **once**). **Dry-run by default**, `-Limit n`, **`-BatchSize n`** (capped RAM, see §8), **`RID < 1000` exclusion**, live-DB guard (registry read), **secret-free** CSV log. |
+| `Test-KerberosAesCrossRealm.ps1` | `Show-KeyState` (single-account measure), `Invoke-OfflineKeyCopy` (single-account injection on a live DB: stop/restart NTDS **+ dependents incl. the KDC**), `Test-KerberosBind` (pure Kerberos logon), `Get-KerberosLogonVerdict` (**reads** 4768/4771: `AES_PROUVE` = AES proven, `PAS_AES` = no AES, `NON_CONCLUANT` = inconclusive, `ECHEC` = failure, `AUCUN` = no event). |
+| `Invoke-AesKeyReinjection.ps1` | **Bulk injector, two passes**: (1) index the target, read the source, classify (§6.3) and collect C accounts; (2) **pipeline write** (target DB opened **once**). **Dry-run by default**, `-Limit n`, **`-BatchSize n`** (capped RAM, see §8), **`RID < 1000` exclusion**, **identical NT hash required** (§5), live-DB guard (registry read), **secret-free** CSV log, accurate per account even if the write is interrupted. |
 | `New-LabUsers.ps1` | Lab population: N accounts with a password (→ AES keys generated). `-StartAt` to parallelize. |
 
 ## 8. Performance and scaling
+
+> These measurements **predate v4**. v4 keeps the same pipeline write but also indexes the target's hashes: time and memory have **not been measured again** at this scale. Treat them as an order of magnitude, and measure on your side with `-Limit`.
 
 - **O(N²) trap (naive, one call per account).** Each write reopens and re-scans the whole target DB → N×M operations. Measured: **10,000 accounts ≈ 3 h** (and weeks at 500,000).
 - **O(N) fix (pipeline).** The `-SamAccountName`, `-NTHash`, `-SupplementalCredentials` parameters accept **pipeline (ByPropertyName)** input: the whole batch in **one** call, target DB opened **once**. **Linear** write confirmed.
@@ -104,15 +123,23 @@ The tool writes into an **offline copy** (or a DC's live database, NTDS stopped)
 ### 9.1 Procedure
 1. **Tested backups.** DC protected by an **application-aware** backup (Veeam…) or, failing that, **Windows Server Backup (System State)** to a **T0 share** (`\\T0-BACKUP\SystemState`, see Appendix A): supported restore, which **avoids USN rollback** (new invocationID at boot). Check **VM-GenerationID** on any DC you would revert by snapshot.
 2. Edit the DC **you can revert**, preferably **non-PDC** (here `DC1` is snapshottable; `DC2`, without snapshot or VM-GenerationID, is protected by the replication block + a WSB backup).
-3. `repadmin /options <DC> +DISABLE_OUTBOUND_REPL` → the DC **no longer pushes** its changes. ⚠️ While the flag is set, that DC **cannot be read** via `Get-ADReplAccount` → verify **offline (IFM)** or via **LDAP**.
+3. **Freeze password changes** (warn the help desk, suspend synchronizations), note the time `$t0 = Get-Date`, then synchronize the DC: `repadmin /syncall <DC> /Ade`. Then `repadmin /options <DC> +DISABLE_OUTBOUND_REPL` → the DC **no longer pushes** its changes. ⚠️ While the flag is set, that DC **cannot be read** via `Get-ADReplAccount` → verify **offline (IFM)** or via **LDAP**.
 4. **Snapshot, NTDS stopped, WITHOUT memory** (cold revert → reliable VM-GenerationID).
-5. `Stop-Service NTDS -Force` → `Invoke-AesKeyReinjection -Execute` (`-BatchSize 50000` at scale) → `Start-Service NTDS` **+ restart the dependents** (KDC, DNS, DFSR…).
-6. **Validate AES locally** (logon/SMB, `Show-KeyState` offline, no 4771).
+5. `Stop-Service NTDS -Force` → dry-run, read the summary → `Invoke-AesKeyReinjection -Execute` (`-BatchSize 50000` at scale) → `Start-Service NTDS` **+ restart the dependents** (KDC, DNS, DFSR…).
+6. **Validate AES locally** (`Test-KerberosBind` then `Get-KerberosLogonVerdict` = `AES_PROUVE`, `Show-KeyState` offline).
    - ❌ broken → **revert snapshot**: the other DCs received nothing.
-   - ✅ ok → step 7.
+   - ✅ ok → check the other DCs **before** opening (box below), then step 7.
 7. `repadmin /options <DC> -DISABLE_OUTBOUND_REPL` → `repadmin /syncall <DC> /APed` → `repadmin /replsummary` (aim for **0 failures**).
 8. Verify on **another DC** that AES is served.
 9. **After any revert:** check **SYSVOL/DFSR** (§9.3 pt 1).
+
+> ⚠️ **Password changed on another DC during the operation.** It can be **overwritten** when replication is opened: at equal version numbers the most recent write wins, i.e. the injection, and the old password comes back (reproduced in the lab). The hash comparison cannot see it, because the edited DC did not receive that change. Hence the freeze in step 3, and this check on **every other DC** before step 7:
+>
+> ```powershell
+> Get-ADUser -Filter { PasswordLastSet -gt $t0 } -Properties PasswordLastSet -Server <other-DC>
+> ```
+>
+> If an account **also written by the injection** shows up: revert to the snapshot and start again with `-ExcludeSam <account>`, or plan a password reset for it after opening.
 
 ### 9.2 The three rollback layers
 - **Snapshot** (revert **before** propagation) — hence step 3. *(Undoes the edit.)*
@@ -126,7 +153,12 @@ The tool writes into an **offline copy** (or a DC's live database, NTDS stopped)
 4. **Inbound replication failing with `8524` (DNS) after a DC reboot.** A stale `…_msdcs` CNAME breaks the **inbound** leg (unrelated to the injection). **Fix:** on the affected DC, `ipconfig /registerdns ; nltest /dsregdns ; Restart-Service Netlogon`, then **force all NCs** (*Sites and Services* console → "Replicate Now", or `repadmin /syncall`). `replsummary` reflects the current state (aim for 0/5 both ways).
 
 ### 9.4 Validation trap — silent NTLM fallback
-Testing the logon with a `DirectoryEntry` bind (or any *Negotiate*) is **misleading**: if Kerberos stumbles, SSPI **falls back to NTLM** using the NT hash — which the account still has — **without touching AES**, and `0x18` does **not** block NTLM. Symptom: a "successful" bind but **no 4768** (a 4776 instead). **Fix:** force `System.DirectoryServices.Protocols.LdapConnection` with **`AuthType.Kerberos`** (no NTLM fallback possible), then read the **4768 etype** on the targeted DC.
+Testing the logon with a `DirectoryEntry` bind (or any *Negotiate*) is **misleading**: if Kerberos stumbles, SSPI **falls back to NTLM** using the NT hash — which the account still has — **without touching AES**, and `0x18` does **not** block NTLM. Symptom: a "successful" bind but **no 4768** (a 4776 instead). **Fix:** `Test-KerberosBind`, which forces `LdapConnection` with **`AuthType.Kerberos`** (no NTLM fallback possible).
+
+### 9.5 Validation trap — the `0x12` that proves nothing
+An account that has **only** RC4 also produces a `4768` with `TicketEncryptionType = 0x12` and an AES session key: the ticket is encrypted with the **`krbtgt`** key, not the account's. `klist` has the same flaw. And `msDS-SupportedEncryptionTypes = 0x18` set on a **user** does not prevent its RC4 pre-authentication; the **DC** policy is what blocks it.
+
+**The proof** is the **`PreAuthEncryptionType`** field: `0x12` / `0x11` = the account's AES key was used, `0x17` = RC4. It is present on the tested build; if it is missing (Windows not up to date), `Get-KerberosLogonVerdict` answers `NON_CONCLUANT` instead of concluding. Also check `Status = 0x0`: a `4768` is logged on failure too. To see refusals, Kerberos auditing must be enabled for success **and failure** (command in [`../lab/README.en.md`](../lab/README.en.md)).
 
 ## 10. Irreducible population & self-healing
 
@@ -135,11 +167,11 @@ Testing the logon with a `DirectoryEntry` bind (or any *Negotiate*) is **mislead
 
 ## 11. Global switch procedure (overview)
 
-1. **Measure** → ratio of **population C** vs **population B**.
+1. **Measure** → dry-run: populations **C**, **B** and **P**.
 2. **RC4+AES bridge** (`msDS-SupportedEncryptionTypes = 0x3C`) on the affected population.
 3. **Reinject** population C (offline / DC stopped, `-BatchSize` at scale, then reintroduction §9).
 4. **Burn down** population B as passwords change over time.
-5. **GO/NO-GO gate**: no active account without AES **and** no RC4 ticket observed (4769 etype `0x17`) → switch to `0x18` + disable RC4.
+5. **GO/NO-GO gate**: no active account without AES **and** no RC4 ticket observed (4769 etype `0x17`) nor RC4 pre-authentication (4768, `PreAuthEncryptionType = 0x17`) → switch to `0x18` + disable RC4 **on the DCs**.
 
 ## 12. Operational security (non-negotiable)
 

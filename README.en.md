@@ -8,7 +8,7 @@ Gives back their **AES Kerberos keys** to accounts left with only their NT hash 
 
 ## Why
 
-A tool like ADMT only carries the NT hash; AES keys aren't copied. In a hardened AES-only domain (`msDS-SupportedEncryptionTypes = 0x18`), the affected accounts can no longer authenticate with Kerberos. But **the AES keys already exist in the source database** (generated at every password change since DFL 2008) — you just **reinject them offline, original salt preserved**. You don't "convert" an NT hash to AES (impossible): you re-copy keys that already exist.
+A tool like ADMT only carries the NT hash; AES keys aren't copied. Once the domain controllers refuse RC4, the affected accounts can no longer authenticate with Kerberos. But **the AES keys already exist in the source database** (generated at every password change since DFL 2008) — you just **reinject them offline, original salt preserved**. You don't "convert" an NT hash to AES (impossible): you re-copy keys that already exist.
 
 → **Full method: [`docs/METHOD.en.md`](docs/METHOD.en.md)** — the cryptographic "why", the rename/salt point, production rollout (editing a DC + replication), rollback, and security.
 
@@ -16,12 +16,17 @@ A tool like ADMT only carries the NT hash; AES keys aren't copied. In a hardened
 
 | Path | Role |
 |---|---|
-| `src/Invoke-AesKeyReinjection.ps1` | Bulk injector (dry-run by default, `-BatchSize`, RID<1000 exclusion, live-DB guard). |
+| `src/Invoke-AesKeyReinjection.ps1` | Bulk injector (dry-run by default, `-BatchSize`, RID<1000 exclusion, live-DB guard). Writes only if the password has **not changed** since the migration. |
 | `src/Measure-KerberosKeyState.ps1` | Audit: who needs AES — **population C** (recoverable) vs **B** (irreducible). |
 | `src/Test-KerberosAesCrossRealm.ps1` | Single-account proof + Kerberos logon verdict. |
 | `src/New-LabUsers.ps1` | Lab population (`-StartAt` to parallelize). |
 | `docs/` | Detailed method, lab evidence (`PROOFS.en.md`) + practical appendices. |
+| `tests/` | Logic tests, no Active Directory needed. |
 | `lab/` | Replay lab: VM creation (Hyper-V / VirtualBox), `OLD.LOCAL` / `NEW.LOCAL` forests, test scenario — see [`lab/README.en.md`](lab/README.en.md). |
+
+## Tested on
+
+Windows Server **2022** (build 20348.5870), DSInternals 7.2, PowerShell 5.1, two forests and a cycle with two target DCs. Detailed results and limits: [`docs/PROOFS.en.md`](docs/PROOFS.en.md). Other Windows Server versions were not tested in this replay.
 
 ## Prerequisites
 
@@ -39,7 +44,7 @@ Import-Module DSInternals
 $bkSrc = Get-BootKey -SystemHiveFilePath '<IFM_SRC>\registry\SYSTEM'
 $bkTgt = Get-BootKey -SystemHiveFilePath '<TARGET_COPY>\registry\SYSTEM'
 
-# 1) DRY-RUN: classify accounts (C recoverable / B irreducible), writes NOTHING
+# 1) DRY-RUN: classify accounts (recoverable / no AES in source / password changed), writes NOTHING
 Invoke-AesKeyReinjection -SourceDatabasePath '<IFM_SRC>\Active Directory\ntds.dit' -SourceBootKey $bkSrc `
                          -TargetDatabasePath '<TARGET_COPY>\Active Directory\ntds.dit' -TargetBootKey $bkTgt
 
